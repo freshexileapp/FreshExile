@@ -19,6 +19,8 @@ public partial class PriceCheckWindow : Window
         // offers arrive after the window is placed: it grows, and must not run off the bottom of the screen
         SizeChanged += (_, _) => { KeepOnScreen(); _compare?.Place(this); _history?.Place(this); };
         LocationChanged += (_, _) => { _compare?.Place(this); _history?.Place(this); };
+        // a check handed in directly (the QA shots) still opens on its "which unique" screen
+        DataContextChanged += (_, e) => { if (e.NewValue is PriceCheckViewModel v) ShowPicking(v.IsPicking); };
     }
 
     CompareWindow? _compare;
@@ -46,6 +48,13 @@ public partial class PriceCheckWindow : Window
 
     void OnVmChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(PriceCheckViewModel.IsPicking) && _vm != null)
+        {
+            // "любой из них": the check of the whole base takes the window and its place in the history
+            ShowPicking(_vm.IsPicking);
+            if (!_vm.IsPicking) { Remember(_vm); ShowHistory(); }
+            return;
+        }
         if (e.PropertyName != nameof(PriceCheckViewModel.Compared) || _vm == null) return;
         if (_vm.Compared is { } row)
         {
@@ -73,14 +82,21 @@ public partial class PriceCheckWindow : Window
     public void ShowCheck(PriceCheckViewModel vm, IntPtr game)
     {
         _game = game;
-        Remember(vm);
+        // the "which unique" screen is a question, not a check: the history gets the one picked
+        if (!vm.IsPicking) Remember(vm);
         Bind(vm);
         DataContext = vm;
         Links.Visibility = Visibility.Visible;
         MessageText.Visibility = Visibility.Collapsed;
-        Body.Visibility = Visibility.Visible;
+        ShowPicking(vm.IsPicking);
         Present();
         ShowHistory();
+    }
+
+    void ShowPicking(bool picking)
+    {
+        Picker.Visibility = picking ? Visibility.Visible : Visibility.Collapsed;
+        Body.Visibility = picking ? Visibility.Collapsed : Visibility.Visible;
     }
 
     /// <summary>A new check on top of the history; the same item checked again replaces its older entry.</summary>
@@ -151,6 +167,7 @@ public partial class PriceCheckWindow : Window
         MessageText.Text = text;
         MessageText.Visibility = Visibility.Visible;
         Body.Visibility = Visibility.Collapsed;
+        Picker.Visibility = Visibility.Collapsed;
         Present();
     }
 

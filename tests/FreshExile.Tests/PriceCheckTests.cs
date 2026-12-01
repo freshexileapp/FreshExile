@@ -261,6 +261,38 @@ public class PriceCheckTests
     }
 
     [Fact]
+    public void Shield_TakesGlobalAttackSpeed_ButLocalEvasion()
+    {
+        // a shield's attack speed is global: the weapon's "(Local)" one finds no shield at all
+        var item = GameItem.Parse("""
+            Item Class: Shields
+            Rarity: Rare
+            Tempest Aegis
+            Crusader Buckler
+            --------
+            Evasion Rating: 1174 (augmented)
+            --------
+            Item Level: 85
+            --------
+            { Prefix Modifier "Nightmare's" (Tier: 3) — Defences, Evasion }
+            83(80-91)% increased Evasion Rating
+            { Suffix Modifier "of Grandmastery" (Tier: 1) — Attack, Speed }
+            15(14-16)% increased Attack Speed
+            """)!;
+        var trade = TradeLink.FromData("Covens", """
+            {"result":[{"id":"explicit","entries":[
+              {"id":"explicit.stat_210067635","text":"#% increased Attack Speed (Local)"},
+              {"id":"explicit.stat_681332047","text":"#% increased Attack Speed"},
+              {"id":"explicit.stat_124859000","text":"#% increased Evasion Rating (Local)"},
+              {"id":"explicit.stat_2106365538","text":"#% increased Evasion Rating"}]}]}
+            """);
+
+        var check = PriceCheck.For(item, trade, 90);
+        Assert.Equal("explicit.stat_681332047", check.Filters.Single(f => f.Label.Contains("Attack Speed", StringComparison.Ordinal)).StatId);
+        Assert.Equal("explicit.stat_124859000", check.Filters.Single(f => f.Label.Contains("Evasion Rating", StringComparison.Ordinal) && f.StatId != null).StatId);
+    }
+
+    [Fact]
     public void Advanced_copy_reads_tiers_ranges_and_properties()
     {
         var item = GameItem.Parse(Advanced)!;
@@ -736,6 +768,90 @@ public class PriceCheckTests
         var elderWhite = GameItem.Parse("Item Class: Maps\nRarity: Normal\nMap (Tier 16)\n--------\nItem Level: 83\n--------\n"
                                         + "Area is influenced by The Elder (implicit)")!;
         Assert.Null(link.ExchangeId(elderWhite));
+    }
+
+    [Fact]
+    public void A_map_is_searched_as_type_Map_with_its_discriminator()
+    {
+        // the site lists the current maps only as {"type":"Map","disc":"map"}: a plain "Map" found nothing (2026-11-29)
+        const string itemsJson = """{"result":[{"id":"map","label":"Maps","entries":[{"type":"Valdo Map"},{"type":"Map","disc":"map"}]},{"id":"armour","label":"Armour","entries":[{"type":"Vaal Regalia"}]}]}""";
+        var link = TradeLink.FromData("Covens", null, itemsJson);
+        Assert.Equal("""{"option":"Map","discriminator":"map"}""", link.TypeQuery("Map (Tier 16)").ToJsonString());
+        Assert.Equal("\"Valdo Map\"", link.TypeQuery("Valdo Map").ToJsonString());
+        Assert.Equal("\"Vaal Regalia\"", link.TypeQuery("Vaal Regalia").ToJsonString());
+
+        var map = GameItem.Parse("Item Class: Maps\nRarity: Normal\nMap (Tier 16)\n--------\nItem Level: 84\n--------\n"
+                                 + "Area is Influenced by the Originator's Memories (implicit)")!;
+        var check = PriceCheck.For(map, link, 90);
+        check.UseBase = true;
+        var q = check.Query(link, new PriceSettings()).ToJsonString();
+        Assert.Contains("""
+            "type":{"option":"Map","discriminator":"map"}
+            """, q);
+        // a clean white map is compared with clean white ones, not with corrupted rares at 4c
+        Assert.Contains("""
+            "rarity":{"option":"normal"}
+            """, q);
+        Assert.Contains("""
+            "corrupted":{"option":"false"}
+            """, q);
+    }
+
+    [Fact]
+    public void An_unidentified_unique_is_the_only_unique_on_its_base_or_any_unique_of_it()
+    {
+        // an unid Girded Tower Shield was priced as a white one at 1c; it can only be Svalinn (2026-12-01)
+        const string itemsJson = """
+            {"result":[{"id":"armour","label":"Armour","entries":[
+              {"type":"Girded Tower Shield"},
+              {"type":"Girded Tower Shield","text":"Svalinn Girded Tower Shield","name":"Svalinn","flags":{"unique":true}},
+              {"type":"Leather Belt"},
+              {"type":"Leather Belt","text":"Headhunter Leather Belt","name":"Headhunter","flags":{"unique":true}},
+              {"type":"Leather Belt","text":"Replica Headhunter Leather Belt","name":"Replica Headhunter","flags":{"unique":true}},
+              {"type":"Leather Belt","text":"Wurm's Molt Leather Belt","name":"Wurm's Molt","flags":{"unique":true}},
+              {"type":"Rawhide Belt"},
+              {"type":"Rawhide Belt","text":"Replica Rawhide Belt","name":"Replica Thing","flags":{"unique":true}},
+              {"type":"Rawhide Belt","text":"Thing Rawhide Belt","name":"Thing","flags":{"unique":true}}]}]}
+            """;
+        var link = TradeLink.FromData("Covens", null, itemsJson);
+        Assert.Equal("Svalinn", link.OnlyUniqueOn("Girded Tower Shield"));
+        Assert.Equal("Thing", link.OnlyUniqueOn("Rawhide Belt"));
+        Assert.Null(link.OnlyUniqueOn("Leather Belt"));
+        Assert.Null(link.OnlyUniqueOn("Vaal Regalia"));
+        // the "which unique" screen: the plain ones only
+        Assert.Equal(["Headhunter", "Wurm's Molt"], link.UniquesOn("Leather Belt"));
+
+        var belt = GameItem.Parse("Item Class: Belts\nRarity: Unique\nLeather Belt\n--------\nItem Level: 84\n--------\nUnidentified")!;
+        Assert.True(belt.Unidentified);
+        Assert.Equal("", belt.Name);
+        var q = PriceCheck.For(belt, link, 90).Query(link, new PriceSettings()).ToJsonString();
+        Assert.Contains("\"type\":\"Leather Belt\"", q);
+        Assert.Contains("""
+            "rarity":{"option":"unique"}
+            """, q);
+        Assert.Contains("""
+            "identified":{"option":"false"}
+            """, q);
+    }
+
+    [Fact]
+    public void Ninja_gives_each_unique_on_a_base_its_unlinked_price_and_picture()
+    {
+        const string json = """
+            {"lines":[
+              {"name":"Headhunter","baseType":"Leather Belt","chaosValue":9000,"divineValue":52,"icon":"https://web.poecdn.com/hh.png"},
+              {"name":"Wurm's Molt","baseType":"Leather Belt","chaosValue":1,"divineValue":0.01},
+              {"name":"Wurm's Molt","baseType":"Leather Belt","chaosValue":3,"divineValue":0.02,"icon":"https://web.poecdn.com/wm.png"},
+              {"name":"Kaom's Heart","baseType":"Glorious Plate","chaosValue":50,"links":6},
+              {"name":"Mageblood","baseType":"Heavy Belt","chaosValue":40000}]}
+            """;
+        var all = NinjaUniques.OnBase(json, "Leather Belt");
+        Assert.Equal(2, all.Count);
+        Assert.Equal(52, all["Headhunter"].Divine);
+        Assert.Equal("https://web.poecdn.com/hh.png", all["Headhunter"].Icon);
+        // versions: the cheapest line, and a picture from whichever line has one
+        Assert.Equal(1, all["Wurm's Molt"].Chaos);
+        Assert.Equal("https://web.poecdn.com/wm.png", all["Wurm's Molt"].Icon);
     }
 
     [Fact]

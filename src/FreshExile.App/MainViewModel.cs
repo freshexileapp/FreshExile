@@ -963,6 +963,7 @@ public sealed partial class MainViewModel : Observable
         // the tail read at start: only the act / map timer replays it
         if (e is AreaHistory h)
         {
+            _follower.OnEvent(h, StageIndex, false);
             _runTimer.Replay(h.Areas, h.LastLine, DateTime.Now);
             RaiseRunTimer();
             return;

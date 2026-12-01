@@ -17,6 +17,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         WatchBuildPopup();
         DataContext = _vm = vm;
+        _vm.UniquePicked += item => _ = RunItemCheckAsync(item);
         // the panel keeps the size the user gave it; a change of the scale grows it (the mini line keeps its own width)
         UiScale.Attach(this, sizeNow: false, follow: false);
         UiScale.Changed += r =>
@@ -214,8 +215,8 @@ public partial class MainWindow : Window
             }
             _price.ShowCheck(vm, _gameWindow);
             Log.Write("price check: window shown");
-            // from the gear tab the window is for picking filters: the search waits for "Искать"
-            if (_vm.PriceAutoSearch && vm.CanRequest && pick == null) await vm.SearchAsync();
+            // from the gear tab the window is for picking filters: the search waits for "Искать"; which unique, for a pick
+            if (_vm.PriceAutoSearch && vm.CanRequest && pick == null && !vm.IsPicking) await vm.SearchAsync();
         }
         catch (Exception ex)
         {
@@ -260,22 +261,38 @@ public partial class MainWindow : Window
         try
         {
             _vm.RememberSearch(entry.Text);
-            _price ??= NewPriceWindow();
-            var (vm, error) = await _vm.PreparePriceCheckAsync(entry.ToItem());
-            if (vm == null)
-            {
-                _price.ShowMessage(error ?? "", _gameWindow);
-                return;
-            }
-            _price.ShowCheck(vm, _gameWindow);
-            // a name was asked for: searched right away, whatever the auto-search setting
-            if (vm.CanRequest) await vm.SearchAsync();
+            await ShowAndSearchAsync(entry.ToItem());
         }
         catch (Exception ex)
         {
             Log.Write("search failed: " + ex.Message);
         }
         finally { _priceRunning = false; }
+    }
+
+    /// <summary>A unique picked on the "which unique" screen: the same copied item, priced as that one.</summary>
+    async Task RunItemCheckAsync(GameItem item)
+    {
+        if (_priceRunning) { Log.Write("unique pick: the price check is still busy"); return; }
+        _priceRunning = true;
+        Log.Write($"unique pick: \"{item.Name}\" on {item.BaseType}");
+        try { await ShowAndSearchAsync(item); }
+        catch (Exception ex) { Log.Write("unique pick failed: " + ex.Message); }
+        finally { _priceRunning = false; }
+    }
+
+    async Task ShowAndSearchAsync(GameItem item)
+    {
+        _price ??= NewPriceWindow();
+        var (vm, error) = await _vm.PreparePriceCheckAsync(item);
+        if (vm == null)
+        {
+            _price.ShowMessage(error ?? "", _gameWindow);
+            return;
+        }
+        _price.ShowCheck(vm, _gameWindow);
+        // a name was asked for: searched right away, whatever the auto-search setting
+        if (vm.CanRequest && !vm.IsPicking) await vm.SearchAsync();
     }
 
     /// <summary>
@@ -327,7 +344,7 @@ public partial class MainWindow : Window
         {
             if (row.Binding is not { } b) continue;
             // Ctrl+D and the like belong to other programs (a browser's bookmark): taken only while the game is in front
-            if (row.Id is HotkeyActions.Price or HotkeyActions.Merc && !_gameSide) continue;
+            if (row.Id is HotkeyActions.Price or HotkeyActions.Merc or HotkeyActions.Screen && !_gameSide) continue;
             Action action = row.Id switch
             {
                 HotkeyActions.Main => ToggleVisible,
@@ -338,6 +355,7 @@ public partial class MainWindow : Window
                 HotkeyActions.Price => () => _ = RunPriceCheckAsync(),
                 HotkeyActions.Search => () => _ = OpenSearchAsync(),
                 HotkeyActions.Merc => () => _ = RunMercCheckAsync(pick: false),
+                HotkeyActions.Screen => () => _ = RunScreenCheckAsync(),
                 _ => () => _vm.StepStage(1),
             };
             var ok = _hotkeys.Register(b.NativeMods, b.Key, action);
@@ -403,6 +421,41 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             Log.Write("merc check failed: " + ex.Message);
+        }
+        finally { _priceRunning = false; }
+    }
+
+    /// <summary>
+    /// An item the game does not copy (a heist Curio Display): the screen captured with its tooltip, the tooltip picked by
+    /// hand (it is wherever the item is), read and priced.
+    /// </summary>
+    async Task RunScreenCheckAsync()
+    {
+        if (_priceRunning) { Log.Write("screen check: the price check is still busy"); return; }
+        _priceRunning = true;
+        try
+        {
+            if (GameFocus.Front() == FrontWindow.Game) _gameWindow = GameInput.GetForegroundWindow();
+            byte[] screen;
+            int w, h;
+            using (var cap = new ScreenCapture())
+            {
+                var (bytes, cw, ch) = cap.Capture();
+                screen = (byte[])bytes.Clone();
+                (w, h) = (cw, ch);
+            }
+            var picked = await RegionPickWindow.PickAsync(screen, w, h, Loc.T("Обведи подсказку предмета мышкой: от названия до последней строки · Esc — отмена"));
+            if (picked is not { } region) { Log.Write("screen check: no region picked"); return; }
+            Log.Write($"screen check: region {region.X},{region.Y} {region.Width}x{region.Height}");
+            _price ??= NewPriceWindow();
+            var (vm, error) = await _vm.PrepareTooltipCheckAsync(MercScan.Crop(screen, w, h, region));
+            if (vm == null) { _price.ShowMessage(error ?? "", _gameWindow); return; }
+            _price.ShowCheck(vm, _gameWindow);
+            if (_vm.PriceAutoSearch && vm.CanRequest) await vm.SearchAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Write("screen check failed: " + ex.Message);
         }
         finally { _priceRunning = false; }
     }
@@ -544,6 +597,7 @@ public partial class MainWindow : Window
 
     /// <summary>QA (--ui-shots): the build switcher.</summary>
     internal void OpenBuildPopupForShots() => BuildPopup.IsOpen = true;
+    internal void ExpandForShots() => SetCompact(false);
     internal void CloseBuildPopupForShots() => BuildPopup.IsOpen = false;
     internal object BuildPopupChild => BuildPopup.Child;
 

@@ -44,6 +44,9 @@ public sealed record TreeSpec(
     /// Warp"), from the spec's &lt;Overrides&gt;: the node, the name PoB shows and the lines it grants instead.
     /// </summary>
     public IReadOnlyList<TreeOverride> Overrides { get; init; } = [];
+
+    /// <summary>The spec's position among the build's trees in the XML (PoB's activeSpec is this + 1).</summary>
+    public int Index { get; init; }
 }
 
 /// <summary>One replaced passive: <see cref="Name"/> is PoB's "dn", <see cref="Lines"/> what the node grants now.</summary>
@@ -55,6 +58,9 @@ public sealed record TreeOverride(int NodeId, string Name, IReadOnlyList<string>
 
 public sealed record Stage(string Title, TreeSpec? Tree, IReadOnlyList<GemGroup> Groups)
 {
+    /// <summary>The PoB skill set the stage's gems come from (its position in the XML); null when the build has none.</summary>
+    public int? SkillSetIndex { get; init; }
+
     public IEnumerable<Gem> AllGems => Groups.SelectMany(g => g.Gems);
 }
 
@@ -171,6 +177,7 @@ public static partial class BuildParser
         {
             Jewels = jewels,
             Overrides = overrides,
+            Index = index,
         };
     }
 
@@ -245,9 +252,11 @@ public static partial class BuildParser
 
         // one final tree + several gem sets: stages follow the gem sets, all showing that tree
         if (specs.Count == 1 && sets.Count > 1 && FindSet(sets, specs[0].Title) < 0)
-            return sets.Select((s, i) => new Stage(string.IsNullOrEmpty(s.Title) ? Loc.T($"Гемы {i + 1}") : s.Title, specs[0], (IReadOnlyList<GemGroup>)s.Groups)).ToList();
+            return sets.Select((s, i) => new Stage(string.IsNullOrEmpty(s.Title) ? Loc.T($"Гемы {i + 1}") : s.Title, specs[0], (IReadOnlyList<GemGroup>)s.Groups)
+                { SkillSetIndex = i }).ToList();
 
         IReadOnlyList<GemGroup> previous = sets.Count == 1 ? sets[0].Groups : [];
+        int? previousIndex = sets.Count == 1 ? 0 : null;
         foreach (var spec in specs)
         {
             var i = FindSet(sets, spec.Title);
@@ -255,9 +264,10 @@ public static partial class BuildParser
             {
                 used.Add(i);
                 previous = sets[i].Groups;
+                previousIndex = i;
             }
             // no own gem set: the build keeps using the previous one (e.g. "Act 7+" covers Act 8)
-            stages.Add(new Stage(spec.Title, spec, previous));
+            stages.Add(new Stage(spec.Title, spec, previous) { SkillSetIndex = previousIndex });
         }
 
         if (sets.Count == 1 && specs.Count > 0) return stages;
@@ -265,7 +275,7 @@ public static partial class BuildParser
         {
             if (used.Contains(i)) continue;
             var title = string.IsNullOrEmpty(sets[i].Title) ? Loc.T($"Гемы {i + 1}") : sets[i].Title;
-            stages.Add(new Stage(title, null, sets[i].Groups));
+            stages.Add(new Stage(title, null, sets[i].Groups) { SkillSetIndex = i });
         }
         return stages;
     }

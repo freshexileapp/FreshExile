@@ -118,6 +118,11 @@ Both survive a restart of the overlay while the game is running.
   <img src="docs/screenshots/en/price-merc.png" width="720" alt="Mercenary price check next to the game's mercenary window">
 </p>
 
+### Items the game does not copy
+- A heist **Curio Display** shows its rewards, but `Ctrl+C` gives nothing for them. Hover the item, press `Ctrl+Alt+K`
+  and circle its tooltip with the mouse: the text is read off the screen (Windows' own text recognition), put together
+  as the game's copy would be and priced as usual. The tooltip shows no item level, so the search goes without one.
+
 ### And also
 - **Settings** in their own window; the interface in English or Russian.
 - **Character sync** from your public profile: ticks gems you already have socketed and compares the tree with your character.
@@ -153,6 +158,7 @@ close the app (*Settings → About*).
 | `Ctrl+Alt+D` | price check the item under the mouse (taken only while the game is in front) |
 | `Ctrl+Alt+F` | search the trade by name (maps, uniques, currency…), no item needed; the result opens in the price check window |
 | `Ctrl+Alt+N` | price check the mercenary whose window is open (the place circled once with the panel's mercenary button) |
+| `Ctrl+Alt+K` | price check an item the game does not copy (a heist Curio Display): circle its tooltip |
 
 All of them can be changed in *Settings → Keys*.
 
@@ -163,8 +169,8 @@ It never reads the game's memory. The only keystrokes it sends to the game are `
 press of the price check hotkey — and Enter, Ctrl+V, Enter for one whisper per click of **Whisper**, as Awakened PoE
 Trade and similar tools do. Trade requests are made only on your
 action and never faster than the site allows. The tree overlay looks at a screenshot of the game; with tracking off
-in the settings, the screen is never captured for it. The mercenary price check takes one screenshot per press and
-sends nothing to the game.
+in the settings, the screen is never captured for it. The mercenary and the on-screen price checks take one screenshot per press and
+send nothing to the game.
 
 ## Credits
 

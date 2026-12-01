@@ -642,6 +642,9 @@ public sealed record NinjaPrice(double Chaos, double Divine, int Links)
 {
     /// <summary>The rate of the in-game currency exchange (poe.ninja's exchange overview), not a unique's listed price.</summary>
     public bool Market { get; init; }
+
+    /// <summary>The unique's picture on GGG's CDN, as poe.ninja gives it; null when it has none.</summary>
+    public string? Icon { get; init; }
 }
 
 /// <summary>
@@ -749,14 +752,45 @@ public sealed class NinjaUniques(HttpClient http)
     public async Task<NinjaPrice?> PriceAsync(GameItem item, string league, CancellationToken ct = default)
     {
         if (item.Rarity != ItemRarity.Unique || KindOf(item.ItemClass) is not { } kind) return null;
-        try
-        {
-            var key = league + "|" + kind;
-            if (!_cache.TryGetValue(key, out var c) || DateTime.UtcNow - c.At > TimeSpan.FromHours(1))
-                _cache[key] = c = (DateTime.UtcNow, await http.GetStringAsync($"{Url}?league={Uri.EscapeDataString(league)}&type={kind}", ct));
-            return Find(c.Json, item.Name, item.BaseType, item.Links);
-        }
+        try { return Find(await ListAsync(kind, league, ct), item.Name, item.BaseType, item.Links); }
         catch (Exception) { return null; }
+    }
+
+    /// <summary>Every unique on this base with its plain (unlinked) price, by name; empty when poe.ninja is out of reach.</summary>
+    public async Task<Dictionary<string, NinjaPrice>> OnBaseAsync(string itemClass, string baseType, string league, CancellationToken ct = default)
+    {
+        if (KindOf(itemClass) is not { } kind) return new();
+        try { return OnBase(await ListAsync(kind, league, ct), baseType); }
+        catch (Exception) { return new(); }
+    }
+
+    async Task<string> ListAsync(string kind, string league, CancellationToken ct)
+    {
+        var key = league + "|" + kind;
+        if (!_cache.TryGetValue(key, out var c) || DateTime.UtcNow - c.At > TimeSpan.FromHours(1))
+            _cache[key] = c = (DateTime.UtcNow, await http.GetStringAsync($"{Url}?league={Uri.EscapeDataString(league)}&type={kind}", ct));
+        return c.Json;
+    }
+
+    /// <summary>name → the cheapest unlinked line of each unique on this base (a unique with versions: its cheapest one).</summary>
+    public static Dictionary<string, NinjaPrice> OnBase(string json, string baseType)
+    {
+        var all = new Dictionary<string, NinjaPrice>(StringComparer.OrdinalIgnoreCase);
+        using var doc = JsonDocument.Parse(json);
+        if (!doc.RootElement.TryGetProperty("lines", out var lines)) return all;
+        foreach (var l in lines.EnumerateArray())
+        {
+            if (!l.TryGetProperty("name", out var n) || n.GetString() is not { Length: > 0 } name) continue;
+            if (!l.TryGetProperty("baseType", out var b) || b.GetString() != baseType) continue;
+            if (l.TryGetProperty("links", out var x) && x.ValueKind == JsonValueKind.Number && x.GetInt32() != 0) continue;
+            var chaos = l.TryGetProperty("chaosValue", out var cv) && cv.ValueKind == JsonValueKind.Number ? cv.GetDouble() : 0;
+            var div = l.TryGetProperty("divineValue", out var dv) && dv.ValueKind == JsonValueKind.Number ? dv.GetDouble() : 0;
+            var icon = l.TryGetProperty("icon", out var ic) && ic.GetString() is { Length: > 0 } i ? i : null;
+            if (!all.TryGetValue(name, out var had)) all[name] = new NinjaPrice(chaos, div, 0) { Icon = icon };
+            else if (chaos < had.Chaos) all[name] = new NinjaPrice(chaos, div, 0) { Icon = icon ?? had.Icon };
+            else if (had.Icon == null && icon != null) all[name] = had with { Icon = icon };
+        }
+        return all;
     }
 
     /// <summary>The line for this name and base with the item's links (5L / 6L priced apart, fewer = the plain line).</summary>

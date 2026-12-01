@@ -72,6 +72,39 @@ public partial class App : Application
         finally { Shutdown(); }
     }
 
+    static Pixels LoadPng(string file)
+    {
+        var frame = new System.Windows.Media.Imaging.FormatConvertedBitmap(
+            System.Windows.Media.Imaging.BitmapFrame.Create(new Uri(System.IO.Path.GetFullPath(file))), System.Windows.Media.PixelFormats.Bgra32, null, 0);
+        var px = new byte[frame.PixelWidth * frame.PixelHeight * 4];
+        frame.CopyPixels(px, frame.PixelWidth * 4, 0);
+        return MercScan.Crop(px, frame.PixelWidth, frame.PixelHeight, new Int32Rect(0, 0, frame.PixelWidth, frame.PixelHeight));
+    }
+
+    async Task OcrTooltipAsync(string file, string tsv)
+    {
+        try
+        {
+            var lines = await MercScan.ReadTextAsync(LoadPng(file));
+            System.IO.File.WriteAllLines(tsv, lines.Select(l => FormattableString.Invariant($"{l.X:0.#}	{l.Y:0.#}	{l.W:0.#}	{l.H:0.#}	{l.Text}")));
+        }
+        catch (Exception ex) { Log.Write("ocr-tooltip failed: " + ex.Message); }
+        finally { Shutdown(); }
+    }
+
+    async Task ShotTooltipAsync(MainViewModel vm, string file, string png, bool search)
+    {
+        try
+        {
+            var (check, error) = await vm.PrepareTooltipCheckAsync(LoadPng(file));
+            if (check == null) { Log.Write("shot-tooltip: " + error); return; }
+            if (search && check.CanRequest) await check.SearchAsync();
+            UiShots.SaveOffScreen(new PriceCheckWindow { DataContext = check }, png);
+        }
+        catch (Exception ex) { Log.Write("shot-tooltip failed: " + ex.Message); }
+        finally { Shutdown(); }
+    }
+
     async Task ShotPriceAsync(MainViewModel vm, string text, string png, bool search)
     {
         try
@@ -88,6 +121,8 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        // the gear tab's PoB calculations in a child process: nothing of the overlay, no update swap from here
+        if (e.Args is [PobWorker.Arg, var pobDir]) Environment.Exit(PobWorker.RunChild(pobDir));
         // a version downloaded before a crash (no clean exit to install it): put it in place and start it instead
         if (Updater.ApplyPending() && Environment.ProcessPath is { } self)
         {
@@ -143,6 +178,24 @@ public partial class App : Application
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
             _ = ShotMercAsync(vm, mercFile, mercPng, e.Args.Contains("--shot-search"));
+            return;
+        }
+
+        // QA: "--ocr-tooltip=<tooltip.png>=<lines.tsv>": a picture of an item tooltip read by the OCR, its lines written as
+        // "x y w h text" (the test fixtures), then quit
+        if (e.Args.FirstOrDefault(a => a.StartsWith("--ocr-tooltip=")) is { } ocrShot && ocrShot.Split('=', 3) is [_, var ocrFile, var ocrTsv])
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            _ = OcrTooltipAsync(ocrFile, ocrTsv);
+            return;
+        }
+
+        // QA: "--shot-tooltip=<tooltip.png>=<png>": a picture of an item tooltip read as the screen would be, priced, drawn
+        // off screen, then quit
+        if (e.Args.FirstOrDefault(a => a.StartsWith("--shot-tooltip=")) is { } tipShot && tipShot.Split('=', 3) is [_, var tipFile, var tipPng])
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            _ = ShotTooltipAsync(vm, tipFile, tipPng, e.Args.Contains("--shot-search"));
             return;
         }
 

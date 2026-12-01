@@ -440,7 +440,9 @@ public sealed class PriceCheckViewModel : Observable
     public string Title => Item.Title;
     public string? BaseLine => Item.Warrant is { } w
         ? Loc.T($"{Item.BaseType} · {w.Build} · ур. {w.Level}")
-        : Item.Name.Length > 0 && Item.BaseType != Item.Name ? Item.BaseType : null;
+        : Item.Name.Length > 0 && Item.BaseType != Item.Name ? Item.BaseType
+        : Item is { Rarity: ItemRarity.Unique, Unidentified: true } ? Loc.T("неопознанный уник")
+        : null;
     public bool HasBaseLine => BaseLine != null;
 
     /// <summary>"свободно: 1 префикс · 2 суффикса" — room for a craft or an exalt; null when the copy does not tell.</summary>
@@ -468,11 +470,43 @@ public sealed class PriceCheckViewModel : Observable
 
     /// <summary>poe.ninja for a unique: "poe.ninja 44c" with no trade request spent.</summary>
     public string? NinjaText => _ninja is { } n
-        ? (n.Market ? Loc.T("рынок ") : "poe.ninja ") + (n.Divine >= 1
-            ? n.Divine.ToString("0.#", CultureInfo.InvariantCulture) + " div"
-            : Math.Round(n.Chaos, n.Chaos < 1 ? 2 : n.Chaos < 10 ? 1 : 0).ToString(CultureInfo.InvariantCulture) + "c")
-          + (n.Market ? Loc.T("/шт") : "")
+        ? (n.Market ? Loc.T("рынок ") : "poe.ninja ") + Amount(n) + (n.Market ? Loc.T("/шт") : "")
         : null;
+
+    /// <summary>"16 div" from a divine up, else "44c".</summary>
+    public static string Amount(NinjaPrice n) => n.Divine >= 1
+        ? n.Divine.ToString("0.#", CultureInfo.InvariantCulture) + " div"
+        : Math.Round(n.Chaos, n.Chaos < 1 ? 2 : n.Chaos < 10 ? 1 : 0).ToString(CultureInfo.InvariantCulture) + "c";
+
+    #region Which unique (an unidentified one on a base with several)
+
+    IReadOnlyList<UniqueChoiceVm> _choices = [];
+    /// <summary>The uniques this unidentified one can be, the dearest first; empty when there is nothing to pick.</summary>
+    public IReadOnlyList<UniqueChoiceVm> UniqueChoices => _choices;
+
+    bool _picking;
+    /// <summary>The window asks which unique this is before anything else; the check itself is "any unique of the base".</summary>
+    public bool IsPicking { get => _picking; private set => Set(ref _picking, value); }
+
+    public string PickingText => Loc.T($"Неопознанный уник: на базе {Item.BaseType} их {_choices.Count}. Какой ищем?");
+
+    public void SetUniqueChoices(IReadOnlyList<UniqueChoiceVm> choices)
+    {
+        _choices = choices;
+        Raise(nameof(UniqueChoices));
+        Raise(nameof(PickingText));
+        IsPicking = choices.Count > 1;
+    }
+
+    RelayCommand? _anyUnique;
+    /// <summary>"Любой из них": the filters of the base among uniques only, searched right away (the player asked for it).</summary>
+    public RelayCommand AnyUniqueCommand => _anyUnique ??= new RelayCommand(() =>
+    {
+        IsPicking = false;
+        if (CanRequest) _ = SearchAsync();
+    });
+
+    #endregion
     public bool HasNinja => _ninja != null;
     /// <summary>The in-game exchange's rate is the price of currency and the like: gold, like the trade's cheapest offer.</summary>
     public bool IsMarketPrice => _ninja is { Market: true };
@@ -604,7 +638,12 @@ public sealed class PriceCheckViewModel : Observable
     public string LinksChip => $"{Item.Links}L";
     public bool UseLinks { get => _check.UseLinks; set { _check.UseLinks = value; Raise(); } }
 
-    public bool HasRarityChip => Item.Rarity == ItemRarity.Magic && _check.Category != null;
+    bool WhiteMap => Item.Rarity == ItemRarity.Normal && Item.MapTier != null;
+    public bool HasRarityChip => (Item.Rarity == ItemRarity.Magic && _check.Category != null) || WhiteMap;
+    public string RarityChip => WhiteMap ? Loc.T("Только белые") : Loc.T("Только магия");
+    public string RarityTip => WhiteMap
+        ? Loc.T("Сравнивать с белыми картами: магическая или редкая с тем же implicit — другой товар")
+        : Loc.T("Сравнивать с магическими: рар с теми же модами и ещё двумя — другой товар");
     public bool UseRarity { get => _check.UseRarity; set { _check.UseRarity = value; Raise(); } }
 
     // a cluster from the build: its wanted notables, the rest any of those that keep off their path
@@ -935,4 +974,16 @@ public sealed class PriceCheckViewModel : Observable
     }
 
     #endregion
+}
+
+/// <summary>A tile of the "which unique" screen: its picture, name and poe.ninja price; a click prices that one.</summary>
+public sealed class UniqueChoiceVm(string name, NinjaPrice? price, Action<string> pick) : Observable
+{
+    public string Name { get; } = name;
+    public NinjaPrice? Price { get; } = price;
+    public string PriceText => Price is { } p ? PriceCheckViewModel.Amount(p) : "—";
+    public RelayCommand PickCommand { get; } = new(() => pick(name));
+
+    ImageSource? _icon;
+    public ImageSource? Icon { get => _icon; set => Set(ref _icon, value); }
 }

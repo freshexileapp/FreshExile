@@ -490,4 +490,18 @@ public class RealTreeTests
         Assert.NotNull(t.ClassStart(2));
         Assert.True(t.Edges.Count > 2000);
     }
+
+    [Fact]
+    public void Highest_area_level_stands_in_for_a_level_the_log_tail_lacks()
+    {
+        var f = new StageFollower([]);
+        f.OnEvent(new AreaHistory([new AreaGenerated("MapWorldsStrand", 81), new AreaGenerated("HideoutFelled", 1)], null), 0, false);
+        f.OnEvent(new AreaGenerated("1_2_town", 13), 0, false);
+        Assert.Equal(0, f.Level);
+        Assert.Equal(81, f.MaxAreaLevel);
+        // a fresh character starts over
+        f.OnEvent(new AreaGenerated("1_1_1", 1), 0, false);
+        f.OnEvent(new AreaGenerated("1_2_town", 13), 0, false);
+        Assert.Equal(13, f.MaxAreaLevel);
+    }
 }

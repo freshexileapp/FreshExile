@@ -15,7 +15,7 @@
     <AssemblyName>FreshExile</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>0.3.15</Version>
+    <Version>0.3.16</Version>
   </PropertyGroup>
 
   <ItemGroup>
@@ -24,6 +24,8 @@
     <Resource Include="logo.png" />
     <!-- Alegreya SC (SIL OFL 1.1, Fonts\OFL.txt): titles, tabs, item names -->
     <Resource Include="Fonts\*.ttf" />
+    <!-- the gear tab's DPS / EHP weights: the installed Path of Building run headless (Pob\PobWorker.cs) -->
+    <EmbeddedResource Include="Pob\*.lua" LogicalName="Pob.%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

@@ -25,12 +25,22 @@ static class UiShots
 
         var main = Application.Current.MainWindow;
         if (main is not MainWindow mw) return;
-        if (!vm.HasBuild || vm.IsCompact) { Save(main, Path.Combine(dir, "MainWindow.png")); return; }
+        if (!vm.HasBuild) { Save(main, Path.Combine(dir, "MainWindow.png")); return; }
+        // the mini tracker first as it is, then the full panel for the tabs
+        if (vm.IsCompact)
+        {
+            Save(main, Path.Combine(dir, "MainWindow.png"));
+            mw.ExpandForShots();
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        }
         (string Name, Action Open)[] tabs =
         [
             ("Gems", () => vm.IsGemsTab = true), ("Tree", () => vm.IsTreeTab = true),
             ("Links", () => vm.IsLinksTab = true), ("Gear", () => vm.IsGearTab = true),
         ];
+        // PoB's DPS / EHP weights come from a child process starting PoB: give them time when PoB is installed
+        for (var i = 0; i < 60 && PobWorker.FindPob() != null && !vm.Gear.Any(g => g.HasWeight); i++)
+            await Task.Delay(500);
         foreach (var (name, open) in tabs)
         {
             open();

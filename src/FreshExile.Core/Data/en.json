@@ -1,6 +1,9 @@
 {
   "Для 1440p и 4K, если в Windows стоит масштаб 100 % и всё мелкое. Наложение на дерево в игре не меняется.": "For 1440p and 4K when Windows is set to 100 % and everything is small. The overlay on the game's tree does not change.",
   "Убрать из списка": "Remove from the list",
+  "Неопознанный уник: на базе {0} их {1}. Какой ищем?": "Unidentified unique: {0} has {1} of them. Which one are we looking for?",
+  "неопознанный уник": "unidentified unique",
+  "Любой из них — искать все уники этой базы": "Any of them — search every unique of this base",
   "этап {0} из {1}": "stage {0} of {1}",
   ", ур. {0}": ", lvl {0}",
   "Этот билд больше не читается — убрал из списка": "This build no longer reads: removed from the list",
@@ -338,6 +341,7 @@
   "Слишком часто, сайт GGG просит подождать минуту": "Too many requests, GGG asks to wait a minute",
   "Создатель": "Shaper",
   "Сокеты  {0}": "Sockets  {0}",
+  "Без этого предмета: DPS {0}, EHP {1}. Расчёт Path of Building для этого этапа: чем больше доля, тем важнее предмет для билда.": "Without this item: DPS {0}, EHP {1}. Path of Building's numbers for this stage: the bigger the share, the more the build relies on the item.",
   "Сопротивление хаосу: +{0}%": "Chaos resistance: +{0}%",
   "Сохранить как этап": "Save as stage",
   "Сохранить отчёт на рабочий стол": "Save report to desktop",
@@ -355,6 +359,8 @@
   "Тир карты 1–17 (T11 = красные), пусто = авто": "Map tier 1–17 (T11 = red), empty = auto",
   "Тир мода слота": "Slot mod tier",
   "Только магия": "Magic only",
+  "Только белые": "Normal only",
+  "Сравнивать с белыми картами: магическая или редкая с тем же implicit — другой товар": "Compare with normal maps: a magic or rare one with the same implicit is a different deal",
   "Только то, что персонаж может надеть сейчас: требуемый уровень не выше его уровня (из лога игры)": "Only what your character can wear now: required level no higher than theirs (from the game log)",
   "Только цены в chaos или divine: без странных валют": "Only prices in chaos or divine: no odd currencies",
   "Топ-моды": "Top mods",
@@ -671,5 +677,9 @@
   "Не прочитал билд наёмника": "Could not read the mercenary's build",
   "Обведи окно наёмника мышкой: имя сверху, умения с саппортами снизу · Esc — отмена": "Circle the mercenary window with the mouse: the name on top, the skills with supports below · Esc to cancel",
   "Прайс-чек наёмника по его окну": "Mercenary price check from its window",
-  "Прайс-чек наёмника: обведи его окно в игре мышкой. Потом то же место читает {0}": "Mercenary price check: circle its window in game with the mouse. {0} then reads the same place"
+  "Прайс-чек наёмника: обведи его окно в игре мышкой. Потом то же место читает {0}": "Mercenary price check: circle its window in game with the mouse. {0} then reads the same place",
+  "Прайс-чек предмета с экрана (витрина хейста)": "Price check an item off the screen (heist Curio Display)",
+  "Не получилось прочитать подсказку предмета.": "Could not read the item tooltip.",
+  "Не прочитал предмет. Обведи всю подсказку: от названия до последней строки.": "Could not read the item. Circle the whole tooltip: from the name to the last line.",
+  "Обведи подсказку предмета мышкой: от названия до последней строки · Esc — отмена": "Circle the item tooltip with the mouse: from the name to the last line · Esc to cancel"
 }

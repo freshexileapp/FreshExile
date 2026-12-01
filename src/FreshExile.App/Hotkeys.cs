@@ -73,7 +73,7 @@ public sealed record HotkeyBinding(ModifierKeys Mods, Key Key)
 
 public static class HotkeyActions
 {
-    public const string Main = "main", Tree = "tree", Through = "through", Prev = "prev", Next = "next", Compact = "compact", Price = "price", Search = "search", Merc = "merc";
+    public const string Main = "main", Tree = "tree", Through = "through", Prev = "prev", Next = "next", Compact = "compact", Price = "price", Search = "search", Merc = "merc", Screen = "screen";
 
     public static readonly (string Id, string Title, string Default)[] All =
     [
@@ -88,6 +88,8 @@ public static class HotkeyActions
         (Search, Loc.T("Поиск на трейде по названию"), "Ctrl+Alt+F"),
         // not Ctrl+Alt+M: other programs often hold it system-wide (seen taken on a player's machine with the game closed)
         (Merc, Loc.T("Прайс-чек наёмника по его окну"), "Ctrl+Alt+N"),
+        // the items the game does not copy with Ctrl+C: a heist Curio Display. Not S: the game opens its social panel on it
+        (Screen, Loc.T("Прайс-чек предмета с экрана (витрина хейста)"), "Ctrl+Alt+K"),
     ];
 }
 

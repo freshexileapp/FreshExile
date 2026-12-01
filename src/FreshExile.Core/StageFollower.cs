@@ -26,11 +26,21 @@ public sealed partial class StageFollower(IReadOnlyList<string> titles)
     public string? Character { get; private set; }
     public bool InTown { get; private set; }
 
+    /// <summary>
+    /// The highest area level this character has entered in the log (since the last Twilight Strand, hideouts left out):
+    /// a stand-in for the level when no "is now level" line is in the log tail, as with an end-game character.
+    /// </summary>
+    public int MaxAreaLevel { get; private set; }
+
     /// <summary>Feeds one event; returns a switch when the guide should move forward.</summary>
     public StageSwitch? OnEvent(LogEvent e, int current, bool follow)
     {
         switch (e)
         {
+            case AreaHistory h:
+                foreach (var area in h.Areas) NoteArea(area);
+                return null;
+
             case LevelUp l:
                 Level = l.Level;
                 Character = l.Character;
@@ -38,6 +48,7 @@ public sealed partial class StageFollower(IReadOnlyList<string> titles)
 
             case AreaGenerated a:
                 if (a.Act is int act) Act = act;
+                NoteArea(a);
                 // only a fresh character starts on the Twilight Strand: level 1, whoever levelled last in the log
                 if (string.Equals(a.AreaId, NewCharacter.StartArea, StringComparison.OrdinalIgnoreCase))
                 {
@@ -53,6 +64,12 @@ public sealed partial class StageFollower(IReadOnlyList<string> titles)
                 return null;
         }
         return null;
+    }
+
+    void NoteArea(AreaGenerated a)
+    {
+        if (string.Equals(a.AreaId, NewCharacter.StartArea, StringComparison.OrdinalIgnoreCase)) MaxAreaLevel = a.AreaLevel;
+        else if (!a.IsHideout) MaxAreaLevel = Math.Max(MaxAreaLevel, a.AreaLevel);
     }
 
     /// <summary>Re-check the level rule (e.g. after the player edited stage levels).</summary>

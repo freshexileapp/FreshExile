@@ -93,6 +93,39 @@
             <!-- no item under the mouse -->
             <TextBlock x:Name="MessageText" Margin="16,10,16,16" FontSize="{StaticResource FsSmall}" TextWrapping="Wrap" Foreground="{StaticResource Text2}" Visibility="Collapsed"/>
 
+            <!-- an unidentified unique on a base with several: which one, before the filters; tiles the dearest first -->
+            <StackPanel x:Name="Picker" Visibility="Collapsed" Margin="14,12,14,14">
+                <TextBlock Text="{Binding PickingText}" FontSize="{StaticResource FsSmall}" Foreground="{StaticResource Text2}" TextWrapping="Wrap" Margin="2,0,2,10"/>
+                <ScrollViewer MaxHeight="520" VerticalScrollBarVisibility="Auto">
+                    <ItemsControl ItemsSource="{Binding UniqueChoices}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <UniformGrid Columns="4"/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Style="{StaticResource GhostButton}" Command="{Binding PickCommand}" Margin="0,0,6,6" Padding="6,8" FontWeight="Normal"
+                                        ToolTip="{Binding Name}">
+                                    <StackPanel Width="104">
+                                        <Grid Height="78">
+                                            <Image Source="{Binding Icon}" MaxHeight="78" MaxWidth="78" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                   RenderOptions.BitmapScalingMode="HighQuality"/>
+                                        </Grid>
+                                        <TextBlock Text="{Binding Name}" Foreground="#D8803A" FontSize="{StaticResource FsCaption}" FontWeight="SemiBold"
+                                                   TextAlignment="Center" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                                        <TextBlock Text="{Binding PriceText}" FontFamily="{StaticResource MonoFont}" FontSize="{StaticResource FsSmall}"
+                                                   Foreground="{StaticResource Text}" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+                <Button Style="{StaticResource GhostButton}" Content="{l:T 'Любой из них — искать все уники этой базы'}" Command="{Binding AnyUniqueCommand}"
+                        Margin="0,4,6,0" Padding="12,8" Background="Transparent"/>
+            </StackPanel>
+
             <StackPanel x:Name="Body">
                 <!-- a cluster for the build: the main filter, a card of its own above the rest -->
                 <Border Margin="14,12,14,0" BorderBrush="{StaticResource Bronze}" BorderThickness="1" CornerRadius="{StaticResource RadiusM}" Padding="12,10"
@@ -183,8 +216,8 @@
                     <ToggleButton Style="{StaticResource Chip}" Content="{Binding BaseChip}" IsChecked="{Binding UseBase}" Margin="0,0,6,6"
                                   ToolTip="{l:T 'Искать именно эту базу, а не любой предмет этого слота'}"
                                   Visibility="{Binding CanToggleBase, Converter={StaticResource Vis}}"/>
-                    <ToggleButton Style="{StaticResource Chip}" Content="{l:T 'Только магия'}" IsChecked="{Binding UseRarity}" Margin="0,0,6,6"
-                                  ToolTip="{l:T 'Сравнивать с магическими: рар с теми же модами и ещё двумя — другой товар'}"
+                    <ToggleButton Style="{StaticResource Chip}" Content="{Binding RarityChip}" IsChecked="{Binding UseRarity}" Margin="0,0,6,6"
+                                  ToolTip="{Binding RarityTip}"
                                   Visibility="{Binding HasRarityChip, Converter={StaticResource Vis}}"/>
                     <ToggleButton Style="{StaticResource Chip}" Content="{Binding ItemLevelChip}" IsChecked="{Binding UseItemLevel}" Margin="0,0,6,6"
                                   ToolTip="{l:T 'Не ниже уровня этого предмета (важно для крафта)'}"

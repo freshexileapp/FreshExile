@@ -157,8 +157,11 @@ public sealed partial class MainViewModel
     /// <summary>
     /// In the act of the choice, while levelling through it: an end-game character passing through the Forest Encampment
     /// (a waypoint, a league NPC) made the choice long ago.
+    /// The level comes from a level-up line, the character fetched from the site, or the highest area level entered: an
+    /// end-game character rarely levels, so the log tail often has no level line at all.
     /// </summary>
-    bool ChoiceDue(int act, int maxLevel) => (_currentAct ?? StageAct()) == act && !(_gameLevel > maxLevel);
+    bool ChoiceDue(int act, int maxLevel) =>
+        (_currentAct ?? StageAct()) == act && Math.Max(Math.Max(_gameLevel, _char?.Level ?? 0), _follower.MaxAreaLevel) <= maxLevel;
 
     bool PlateHidden(string kind) =>
         Build != null && _s.PlatesHidden.TryGetValue(MarksKey, out var hidden) && hidden.Contains($"{kind}:{StageIndex}");

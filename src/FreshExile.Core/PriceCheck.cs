@@ -240,7 +240,9 @@ public sealed partial class PriceCheck
         var hasTiers = mods.Any(m => m.Tier != null);
         var gear = category != null && (category.StartsWith("armour.", StringComparison.Ordinal) || category.StartsWith("weapon", StringComparison.Ordinal)
                                         || category.StartsWith("accessory", StringComparison.Ordinal) || category.StartsWith("jewel", StringComparison.Ordinal));
-        var localSlot = category != null && (category.StartsWith("armour.", StringComparison.Ordinal) || category.StartsWith("weapon", StringComparison.Ordinal));
+        var armourSlot = category != null && category.StartsWith("armour.", StringComparison.Ordinal);
+        var weaponSlot = category != null && category.StartsWith("weapon", StringComparison.Ordinal);
+        var localSlot = armourSlot || weaponSlot;
         // a cluster jewel is its enchant ("Adds 8", sockets, what the small passives grant) and its notables
         var cluster = item.BaseType.EndsWith("Cluster Jewel", StringComparison.OrdinalIgnoreCase);
         var notables = cluster ? mods.Select(m => ClusterNotableRx().Match(m.Text)).Where(x => x.Success).Select(x => x.Groups[1].Value.Trim()).ToList() : [];
@@ -255,8 +257,11 @@ public sealed partial class PriceCheck
                 ModKind.Enchant => "enchant",
                 _ => "explicit",
             };
-            var id = trade.StatId(kind, m.Text, localSlot)
-                     ?? (kind is "crafted" or "fractured" ? trade.StatId("explicit", m.Text, localSlot) : null)
+            // a weapon's attack lines are its own; armour (a shield too) owns only its defences: attack speed, accuracy or
+            // "Adds # to #" on a shield, gloves or a helmet are global, and the local stat finds nothing there
+            var local = weaponSlot || (armourSlot && LocalDefenceRx().IsMatch(m.Text));
+            var id = trade.StatId(kind, m.Text, local)
+                     ?? (kind is "crafted" or "fractured" ? trade.StatId("explicit", m.Text, local) : null)
                      // the site lists the cluster's sockets only as "# Added Passive Skills are Jewel Sockets"
                      ?? (cluster && ClusterSocketsRx().IsMatch(m.Text) ? trade.StatId(kind, "1 Added Passive Skills are Jewel Sockets", false) : null);
             var covered = (useRes && GameItem.IsElementalResistance(m.Text))
@@ -361,7 +366,8 @@ public sealed partial class PriceCheck
             // levelling: what the character can put on right now; at the end game every item fits anyway
             UseLevelCap = characterLevel is > 0 and < 90 && !item.IsGem && category != null,
             // a corrupted item is compared with corrupted ones; a clean unique or gem with clean ones (corruption changes them)
-            Corrupted = item.Corrupted ? true : unique || item.IsGem ? false : null,
+            // a clean map too: a corrupted one can no longer be rolled and goes for a few chaos
+            Corrupted = item.Corrupted ? true : unique || item.IsGem || item.MapTier != null ? false : null,
             // mirrored copies cannot be changed and sell on their own terms: left out unless this one is mirrored
             Mirrored = item.Mirrored ? true : category != null ? false : null,
             Fractured = item.FracturedItem ? true : null,
@@ -371,7 +377,7 @@ public sealed partial class PriceCheck
             GemLevelMin = item.IsGem && item.GemLevel is > 1 ? item.GemLevel : null,
             GemQualityMin = item.IsGem && item.Quality > 0 ? item.Quality : null,
             UseLinks = item.Links >= 5,
-            UseRarity = item.Rarity == ItemRarity.Magic && category != null,
+            UseRarity = (item.Rarity == ItemRarity.Magic && category != null) || (item.Rarity == ItemRarity.Normal && item.MapTier != null),
             UseAreaLevel = item.HeistJob != null && item.AreaLevel > 0,
             UseHeistJob = item.HeistJob != null,
         };
@@ -436,12 +442,16 @@ public sealed partial class PriceCheck
         }
         else if (item.IsGem) query["type"] = trade.GemType(item.BaseType);
         else if (item.Warrant is { } w && trade.WarrantType(w.Build) is { } warrantType) query["type"] = warrantType;
-        else if ((UseBase || BaseOnly) && item.BaseType.Length > 0) query["type"] = trade.TypeFor(item.BaseType);
+        else if ((UseBase || BaseOnly) && item.BaseType.Length > 0) query["type"] = trade.TypeQuery(item.BaseType);
         var typeF = new JsonObject();
         if (query["type"] == null && Category != null) typeF["category"] = Opt(Category);
         // a magic item among magic ones (on request); a rare never among uniques of its base
         if (UseRarity && item.Rarity == ItemRarity.Magic) typeF["rarity"] = Opt("magic");
         else if (item.Rarity == ItemRarity.Rare && Category != null) typeF["rarity"] = Opt("nonunique");
+        // an unidentified unique whose base has several: any unique of the base, never its white copies
+        else if (item.Rarity == ItemRarity.Unique && item.Name.Length == 0) typeF["rarity"] = Opt("unique");
+        // a white map among white ones: a rolled one with the same implicit is another item
+        else if (UseRarity && item.Rarity == ItemRarity.Normal && item.MapTier != null) typeF["rarity"] = Opt("normal");
         if (typeF.Count > 0) filters["type_filters"] = Group(typeF);
 
         var misc = new JsonObject();

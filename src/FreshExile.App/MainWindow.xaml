@@ -727,6 +727,7 @@
                                                 <ColumnDefinition Width="Auto"/>
                                                 <ColumnDefinition Width="*"/>
                                                 <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="Auto"/>
                                             </Grid.ColumnDefinitions>
                                             <Border Width="32" Height="32" CornerRadius="{StaticResource RadiusS}" Background="{StaticResource Well}"
                                                     BorderBrush="{StaticResource Line}" BorderThickness="1" VerticalAlignment="Center">
@@ -737,7 +738,12 @@
                                                            FontSize="{StaticResource FsSection}" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
                                                 <TextBlock Text="{Binding SlotText}" FontSize="{StaticResource FsCaption}" Foreground="{StaticResource Text3}"/>
                                             </StackPanel>
-                                            <TextBlock x:Name="chevron" Grid.Column="2" Text="&#xE70D;" FontFamily="{StaticResource IconFont}" FontSize="{StaticResource FsCaption}"
+                                            <!-- what the item is worth to the build on PoB's numbers ("DPS 57% · EHP 4%"), across the row's middle -->
+                                            <TextBlock Grid.Column="2" Text="{Binding WeightText}" FontSize="{StaticResource FsCaption}" Foreground="{Binding WeightBrush}"
+                                                       HorizontalAlignment="Right" VerticalAlignment="Center" Margin="8,0,6,0"
+                                                       ToolTip="{Binding WeightTip}" Background="Transparent"
+                                                       Visibility="{Binding HasWeight, Converter={StaticResource Vis}}"/>
+                                            <TextBlock x:Name="chevron" Grid.Column="3" Text="&#xE70D;" FontFamily="{StaticResource IconFont}" FontSize="{StaticResource FsCaption}"
                                                        Foreground="{StaticResource Text2}" VerticalAlignment="Center" Margin="2,0,4,0"/>
                                         </Grid>
                                     </Border>

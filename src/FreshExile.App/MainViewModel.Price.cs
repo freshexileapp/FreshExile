@@ -60,6 +60,31 @@ public sealed partial class MainViewModel
         return await PreparePriceCheckAsync(item);
     }
 
+    /// <summary>
+    /// An item tooltip cut out of a capture, for the items the game does not copy (a heist Curio Display): read by the OCR,
+    /// put together as the game's copied text, the lines in the site's own letter case, and priced like a copied item.
+    /// </summary>
+    public async Task<(PriceCheckViewModel? Vm, string? Error)> PrepareTooltipCheckAsync(Pixels tooltip)
+    {
+        string? text;
+        try
+        {
+            var trade = await TradeForSearchAsync();
+            var lines = await MercScan.ReadTextAsync(tooltip);
+            foreach (var l in lines) Log.Write(FormattableString.Invariant($"tooltip ocr: {l.X:0},{l.Y:0} {l.W:0}x{l.H:0} {l.Text}"));
+            text = TooltipText.Build(tooltip, lines, trade == null ? null : trade.Cased);
+        }
+        catch (Exception ex)
+        {
+            Log.Write("tooltip scan failed: " + ex.Message);
+            return (null, Loc.T("Не получилось прочитать подсказку предмета."));
+        }
+        Log.Write("tooltip text: " + text?.Replace('\n', '|'));
+        if (GameItem.Parse(text) is not { } item || item.BaseType.Length == 0)
+            return (null, Loc.T("Не прочитал предмет. Обведи всю подсказку: от названия до последней строки."));
+        return await PreparePriceCheckAsync(text);
+    }
+
     const int MaxRecentSearches = 10;
 
     /// <summary>A name picked in the search window goes on top of the recent ones.</summary>
@@ -90,6 +115,9 @@ public sealed partial class MainViewModel
             return (null, Loc.T("Нет связи с сайтом трейда."));
         }
         trade.Status = TradeStatus;
+        // an unidentified unique copies without its name: the only unique on its base is the one (Girded Tower Shield → Svalinn)
+        if (item is { Rarity: ItemRarity.Unique, Unidentified: true, Name.Length: 0 } && trade.OnlyUniqueOn(item.BaseType) is { } only)
+            item = item with { Name = only };
 
         // the rate moves during a session: asked again after an hour
         if (_divineLeague != trade.League || DateTime.UtcNow - _divineAt > TimeSpan.FromHours(1))
@@ -125,10 +153,38 @@ public sealed partial class MainViewModel
             SendWhisper = SendChat,
         };
         AddOils(vm);
+        await AddUniqueChoicesAsync(vm, item, trade);
         vm.InheritCooldown(_priceReadyAt);
         vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(PriceCheckViewModel.CooldownLeft)) _priceReadyAt = vm.ReadyAt; };
         return (vm, null);
     }
+
+    /// <summary>A unique picked on the "which unique" screen: priced as that one (the window's owner shows it).</summary>
+    public event Action<GameItem>? UniquePicked;
+
+    /// <summary>
+    /// An unidentified unique on a base with several: the window first asks which one, each with its poe.ninja price and
+    /// picture, the dearest first. poe.ninja is a nicety: without it the tiles are names only.
+    /// </summary>
+    async Task AddUniqueChoicesAsync(PriceCheckViewModel vm, GameItem item, TradeLink trade)
+    {
+        if (item is not { Rarity: ItemRarity.Unique, Unidentified: true, Name.Length: 0 }) return;
+        var names = trade.UniquesOn(item.BaseType);
+        if (names.Count < 2) return;
+        Dictionary<string, NinjaPrice> prices;
+        using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3)))
+            prices = await (_ninjaUniques ??= new NinjaUniques(_http)).OnBaseAsync(item.ItemClass, item.BaseType, trade.League, cts.Token);
+        var choices = names
+            .Select(n => new UniqueChoiceVm(n, prices.GetValueOrDefault(n), picked => UniquePicked?.Invoke(item with { Name = picked })))
+            .OrderByDescending(c => c.Price?.Chaos ?? -1)
+            .ThenBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        foreach (var c in choices)
+            if (c.Price?.Icon is { } url) _ = LoadChoiceIconAsync(c, url);
+        vm.SetUniqueChoices(choices);
+    }
+
+    async Task LoadChoiceIconAsync(UniqueChoiceVm choice, string url) => choice.Icon = await LoadArtAsync(url);
 
     /// <summary>An anointment line gets its three oils (the tree's recipe), their icons loaded from the icon cache.</summary>
     void AddOils(PriceCheckViewModel vm)

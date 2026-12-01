@@ -37,6 +37,81 @@ public sealed partial class TradeLink
     /// <summary>A mercenary build as a warrant names it ("Cardinal") → the site's type ("AurasMinionsTemplarStaff").</summary>
     readonly Dictionary<string, string> _warrants = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>A stat's key ("adds # to # cold damage") → its text as the site writes it ("Adds # to # Cold Damage").</summary>
+    readonly Dictionary<string, string> _statText = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>A unique's name as the site writes it.</summary>
+    readonly HashSet<string> _uniqueNames = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>A base → the uniques the site sells on it ("Girded Tower Shield" → Svalinn).</summary>
+    readonly Dictionary<string, List<string>> _uniquesOn = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The one unique an unidentified one on this base can be ("Girded Tower Shield" → "Svalinn"); null when the base has
+    /// none or several. A replica drops only from heist and a Foulborn one is named so: neither counts against the plain one.
+    /// </summary>
+    public string? OnlyUniqueOn(string baseType) => UniquesOn(baseType) is { Count: 1 } one ? one[0] : null;
+
+    /// <summary>The uniques an unidentified one on this base can be, without the replicas and the Foulborn ones (see <see cref="OnlyUniqueOn"/>).</summary>
+    public IReadOnlyList<string> UniquesOn(string baseType) =>
+        _uniquesOn.TryGetValue(baseType, out var names)
+            ? names.Where(n => !n.StartsWith("Replica ", StringComparison.Ordinal) && !n.StartsWith("Foulborn ", StringComparison.Ordinal)).ToList()
+            : [];
+
+    /// <summary>
+    /// A line read off the screen in the tooltip's capitals ("ADDS 58 TO 115 COLD DAMAGE") as the game would copy it
+    /// ("Adds 58 to 115 Cold Damage"): a base, a unique's name or a stat the site knows, its numbers kept; null when none fits.
+    /// </summary>
+    public string? Cased(string line)
+    {
+        line = WsRx().Replace(line, " ").Trim();
+        if (_types.TryGetValue(line, out var type)) return type;
+        if (_uniqueNames.TryGetValue(line, out var unique)) return unique;
+        var key = Normalize(line);
+        if (!_statText.TryGetValue(key, out var text) && (text = Nearest(key)) == null) return null;
+        var nums = NumRx().Matches(line).Select(m => m.Value).ToList();
+        var i = 0;
+        return Regex.Replace(text, "#", _ => i < nums.Count ? nums[i++] : "#");
+    }
+
+    /// <summary>
+    /// The stat a line misread by a letter or a word is closest to ("when ov a reward chest" for "when opening a reward
+    /// chest"): at most one edit in eight characters, so a different stat is not taken for it.
+    /// </summary>
+    string? Nearest(string key)
+    {
+        string? best = null;
+        var cap = Math.Max(2, key.Length / 8) + 1;
+        foreach (var (k, text) in _statText)
+        {
+            if (Math.Abs(k.Length - key.Length) >= cap) continue;
+            var d = Distance(k, key, cap);
+            if (d < cap) (best, cap) = (text, d);
+        }
+        return best;
+    }
+
+    /// <summary>Levenshtein distance; gives up (returns <paramref name="cap"/>) once a row reaches the cap.</summary>
+    static int Distance(string a, string b, int cap)
+    {
+        var prev = new int[b.Length + 1];
+        var cur = new int[b.Length + 1];
+        for (var j = 0; j <= b.Length; j++) prev[j] = j;
+        for (var i = 1; i <= a.Length; i++)
+        {
+            cur[0] = i;
+            var rowMin = i;
+            for (var j = 1; j <= b.Length; j++)
+            {
+                cur[j] = Math.Min(Math.Min(prev[j] + 1, cur[j - 1] + 1), prev[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1));
+                rowMin = Math.Min(rowMin, cur[j]);
+            }
+            if (rowMin >= cap) return cap;
+            (prev, cur) = (cur, prev);
+        }
+        return Math.Min(prev[b.Length], cap);
+    }
+
     /// <summary>The stat whose text is exactly this one; numbers count.</summary>
     public string? StatIdExact(string kind, string text) =>
         _exact.TryGetValue(kind, out var map) && map.TryGetValue(text.Trim(), out var id) ? id : null;
@@ -62,6 +137,22 @@ public sealed partial class TradeLink
             if ((i == 0 || name[i - 1] == ' ') && (end == name.Length || name[end] == ' ')) best = t;
         }
         return best ?? name;
+    }
+
+    /// <summary>A base the site lists only under a discriminator ("Map", disc "map").</summary>
+    readonly Dictionary<string, string> _baseDiscs = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> _plainBases = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The query's "type" for a base: the plain name, or {"option": "Map", "discriminator": "map"} when the site lists the
+    /// base only that way — the current maps ("Map (Tier 16)") are type "Map", and without the discriminator nothing is found.
+    /// </summary>
+    public JsonNode TypeQuery(string name)
+    {
+        var type = TypeFor(name);
+        return !_plainBases.Contains(type) && _baseDiscs.TryGetValue(type, out var disc)
+            ? new JsonObject { ["option"] = type, ["discriminator"] = disc }
+            : JsonValue.Create(type);
     }
 
     public string League { get; }
@@ -205,6 +296,11 @@ public sealed partial class TradeLink
                 {
                     _types.Add(ty);
                     AddToCatalog(e, ty, label, gems);
+                    if (!gems && !e.TryGetProperty("name", out _))
+                    {
+                        if (e.TryGetProperty("disc", out var bd) && bd.GetString() is { Length: > 0 } baseDisc) _baseDiscs.TryAdd(ty, baseDisc);
+                        else _plainBases.Add(ty);
+                    }
                     // "Mercenary Warrant (Cardinal)", disc "mercenary_warrant": one type per build
                     if (e.TryGetProperty("disc", out var wd) && wd.GetString() == "mercenary_warrant"
                         && e.TryGetProperty("text", out var wt) && WarrantRx().Match(wt.GetString() ?? "") is { Success: true } wm)
@@ -235,6 +331,9 @@ public sealed partial class TradeLink
         var text = e.TryGetProperty("text", out var t) ? t.GetString() : null;
         if (e.TryGetProperty("name", out var n) && n.GetString() is { Length: > 0 } name)
         {
+            _uniqueNames.Add(name);
+            if (!_uniquesOn.TryGetValue(type, out var onBase)) _uniquesOn[type] = onBase = [];
+            if (!onBase.Contains(name)) onBase.Add(name);
             text ??= name + " " + type;
             _catalog.TryAdd(text, new TradeEntry(text, type, name, label, TradeEntryKind.Unique));
         }
@@ -258,6 +357,7 @@ public sealed partial class TradeLink
                 var text = e.GetProperty("text").GetString() ?? "";
                 var id = e.GetProperty("id").GetString() ?? "";
                 exact.TryAdd(text, id);
+                if (!text.Contains('|')) _statText.TryAdd(Normalize(StripLocal(text)), StripLocal(text));
                 // "(Local)" entries share the text with the global one: kept apart, armour and weapons want the local one
                 if (text.Contains(" (Local)", StringComparison.Ordinal)) local.TryAdd(Normalize(StripLocal(text)), id);
                 else
@@ -377,7 +477,11 @@ public sealed partial class TradeLink
         if (_local.TryGetValue(kind, out var any) && any.TryGetValue(key, out var aid)) return aid;
         if (_loose.TryGetValue(kind, out var loose) && loose.TryGetValue(Loose(key), out var lsid)) return lsid;
         // "applies an extra -5% to Fire Resistance" is listed as "+#%": the site keeps the sign in the value
-        return key.Contains("-#", StringComparison.Ordinal) ? Find(kind, Regex.Replace(text, @"-(?=\d)", "+"), preferLocal) : null;
+        if (key.Contains("-#", StringComparison.Ordinal)) return Find(kind, Regex.Replace(text, @"-(?=\d)", "+"), preferLocal);
+        // at 100% the game drops the chance: "Hits with this Weapon ignore Enemy Physical Damage Reduction" is the site's
+        // "Hits with this Weapon have #% chance to ignore Enemy Physical Damage Reduction"
+        return CertainRx().Match(text) is { Success: true } c
+            ? Find(kind, $"{c.Groups[1].Value} have 100% chance to {c.Groups[2].Value}", preferLocal) : null;
     }
 
     /// <summary>
@@ -401,6 +505,7 @@ public sealed partial class TradeLink
     }
 
     [GeneratedRegex(@"\d+(?:\.\d+)?")] private static partial Regex NumRx();
+    [GeneratedRegex(@"^(Hits(?: with this Weapon)?|Melee Weapon Hits) (ignore Enemy .+)$", RegexOptions.IgnoreCase)] private static partial Regex CertainRx();
     [GeneratedRegex(@"\s+")] private static partial Regex WsRx();
     [GeneratedRegex(@"^Mercenary Warrant \((.+)\)$")] private static partial Regex WarrantRx();
     [GeneratedRegex(@"(?<=\w)s\b")] private static partial Regex PluralRx();

@@ -268,6 +268,29 @@ public sealed partial class GearItemVm(string slot, PobItem item, RelayCommand t
     };
 
     public bool IsSwap => Slot.EndsWith(" Swap", StringComparison.Ordinal);
+
+    // what the item is worth to the build on PoB's numbers: "DPS 57% · EHP 4%" next to the slot, filled in once counted
+    static readonly Brush WeightUp = Frozen(0xC8, 0xB0, 0x7A);
+    static readonly Brush WeightDown = Frozen(0xD8, 0x6A, 0x5A);
+    ItemWeight? _weight;
+    public ItemWeight? Weight
+    {
+        get => _weight;
+        set
+        {
+            if (!Set(ref _weight, value)) return;
+            foreach (var n in new[] { nameof(WeightText), nameof(HasWeight), nameof(WeightBrush), nameof(WeightTip) }) Raise(n);
+        }
+    }
+    public string WeightText => _weight is { IsNoise: false } w ? PobWeights.Label(w) : "";
+    public bool HasWeight => WeightText.Length > 0;
+    /// <summary>Warm when the item carries the build, red when the build is better off without it.</summary>
+    public Brush WeightBrush => _weight is { } w && (w.Dps < -0.005 || w.Ehp < -0.005) ? WeightDown : WeightUp;
+    public string WeightTip => _weight is not { } w ? ""
+        : Loc.T($"Без этого предмета: DPS {Signed(-w.Dps)}, EHP {Signed(-w.Ehp)}. Расчёт Path of Building для этого этапа: чем больше доля, тем важнее предмет для билда.");
+
+    static string Signed(double share) =>
+        (share > 0 ? "+" : share < 0 ? "−" : "") + (Math.Abs(share) * 100).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "%";
 }
 
 public sealed partial class MainViewModel
@@ -497,6 +520,41 @@ public sealed partial class MainViewModel
         foreach (var n in new[] { nameof(HasGear), nameof(HasNoGear), nameof(GearWorn), nameof(GearJewels), nameof(HasJewels), nameof(JewelsCaption), nameof(ExpandAllText) })
             Raise(n);
         _ = LoadGearIconsAsync();
+        _ = LoadGearWeightsAsync();
+    }
+
+    PobWorker? _pob;
+    Task<PobWorker?>? _pobLooking;
+    CancellationTokenSource? _weightsCts;
+    readonly Dictionary<string, BuildWeights> _weightsCache = new();
+
+    /// <summary>
+    /// Each card's share of the stage's DPS and EHP, from the installed Path of Building; nothing is shown without one.
+    /// The stage switching midway drops the stale request.
+    /// </summary>
+    async Task LoadGearWeightsAsync()
+    {
+        _weightsCts?.Cancel();
+        var cts = _weightsCts = new CancellationTokenSource();
+        var cards = Gear.ToList();
+        if (Build is not { } build || _s.BuildXml is not { Length: > 0 } xml || cards.Count == 0) return;
+        var stage = build.Stages[StageIndex];
+        try
+        {
+            _pob ??= await (_pobLooking ??= Task.Run(PobWorker.TryCreate));
+            if (_pob == null || cts.IsCancellationRequested) return;
+            var request = await Task.Run(() => PobWeights.ForStage(xml, build, stage), cts.Token);
+            if (!_weightsCache.TryGetValue(request, out var weights))
+            {
+                if (await _pob.WeightsAsync(request, cts.Token) is not { } w) return;
+                if (_weightsCache.Count > 16) _weightsCache.Clear();
+                _weightsCache[request] = weights = w;
+            }
+            if (cts.IsCancellationRequested) return;
+            foreach (var card in cards) card.Weight = weights.For(card.Slot, card.Socket);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { Log.Write("pob: weights failed: " + ex.Message); }
     }
 
     /// <summary>Jewels in the stage's tree after the worn items; a cluster lists what of it the tree takes.</summary>
