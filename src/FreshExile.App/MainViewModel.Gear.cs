@@ -269,6 +269,14 @@ public sealed partial class GearItemVm(string slot, PobItem item, RelayCommand t
 
     public bool IsSwap => Slot.EndsWith(" Swap", StringComparison.Ordinal);
 
+    /// <summary>Worn by the Animate Guardian, not the character: a group of its own, its share counted on the minion's set.</summary>
+    public bool IsGuardian { get; init; }
+
+    /// <summary>The key PoB's weights answer files the item under: the slot, "G:" before a guardian's.</summary>
+    public string WeightSlot => IsGuardian ? "G:" + Slot : Slot;
+
+    public string Group => IsGuardian ? "guardian" : GearGroup(Slot);
+
     // what the item is worth to the build on PoB's numbers: "DPS 57% · EHP 4%" next to the slot, filled in once counted
     static readonly Brush WeightUp = Frozen(0xC8, 0xB0, 0x7A);
     static readonly Brush WeightDown = Frozen(0xD8, 0x6A, 0x5A);
@@ -279,11 +287,53 @@ public sealed partial class GearItemVm(string slot, PobItem item, RelayCommand t
         set
         {
             if (!Set(ref _weight, value)) return;
-            foreach (var n in new[] { nameof(WeightText), nameof(HasWeight), nameof(WeightBrush), nameof(WeightTip) }) Raise(n);
+            foreach (var n in new[] { nameof(WeightText), nameof(HasWeight), nameof(ShowWeight), nameof(WeightBrush), nameof(WeightTip) }) Raise(n);
         }
     }
     public string WeightText => _weight is { IsNoise: false } w ? PobWeights.Label(w) : "";
     public bool HasWeight => WeightText.Length > 0;
+    /// <summary>The share is the stage's business; against the character the row shows the gain instead.</summary>
+    public bool ShowWeight => HasWeight && !_vsCharacter;
+
+    // ---- against the synced character: what the character wears there, and what this item would add to it ----
+
+    bool _vsCharacter;
+    public bool VsCharacter
+    {
+        get => _vsCharacter;
+        set { if (Set(ref _vsCharacter, value)) foreach (var n in new[] { nameof(ShowWeight), nameof(HasGap), nameof(HasMineLine), nameof(HasMineCard) }) Raise(n); }
+    }
+
+    GearItemVm? _mine;
+    /// <summary>The character's item in this place, drawn as a card of its own under the stage's.</summary>
+    public GearItemVm? Mine { get => _mine; set { if (Set(ref _mine, value)) { Raise(nameof(HasMineCard)); Raise(nameof(MineLine)); Raise(nameof(HasMineLine)); } } }
+    public bool HasMineCard => _vsCharacter && _mine != null;
+
+    /// <summary>"у тебя: Gloom Roar", "у тебя такой же", "у тебя пусто".</summary>
+    public string MineLine => _mine == null ? Loc.T("у тебя: пусто")
+        : _mine.Item.Rarity == ItemRarity.Unique && _mine.Item.Name == Item.Name ? Loc.T("у тебя такой же")
+        : Loc.T($"у тебя: {_mine.Title}");
+    public bool HasMineLine => _vsCharacter && _gapKnown;
+
+    bool _gapKnown;
+    SwapGain? _gap;
+    /// <summary>The character's gear with this item put in, against the gear as it is (null: PoB found no place).</summary>
+    public SwapGain? Gap
+    {
+        get => _gap;
+        set
+        {
+            _gap = value;
+            _gapKnown = true;
+            foreach (var n in new[] { nameof(Gap), nameof(GapText), nameof(GapBrush), nameof(HasGap), nameof(GapTip), nameof(HasMineLine), nameof(MineLine) }) Raise(n);
+        }
+    }
+    public string GapText => _gap is { } g ? (g.IsNoise ? "±0" : PobSwap.Label(g)) : "";
+    public bool HasGap => _vsCharacter && _gap != null;
+    public Brush GapBrush => ListingVm.GainBrushOf(_gap);
+    public string GapTip => Loc.T("Path of Building: твой шмот с этим предметом вместо твоего — на столько меняются DPS и EHP. Дерево, камни и конфиг — этапа.");
+    /// <summary>For the "what to take first" list: what the item adds, both numbers together.</summary>
+    public double GapOrder => _gap is { } g ? g.Dps + g.Ehp : double.NegativeInfinity;
     /// <summary>Warm when the item carries the build, red when the build is better off without it.</summary>
     public Brush WeightBrush => _weight is { } w && (w.Dps < -0.005 || w.Ehp < -0.005) ? WeightDown : WeightUp;
     public string WeightTip => _weight is not { } w ? ""
@@ -306,15 +356,23 @@ public sealed partial class MainViewModel
     [
         ("weapons", Loc.T("Оружие")), ("armour", Loc.T("Броня")), ("jewellery", Loc.T("Бижутерия")),
         ("flasks", Loc.T("Фласки")), ("special", Loc.T("Особые слоты")), ("jewels", Loc.T("Самоцветы")),
+        ("guardian", Loc.T("Animated Guardian")),
     ];
 
     void RefreshGearGroups()
     {
         GearGroups.Clear();
         var folded = Build != null && _s.GearGroupsFolded.TryGetValue(MarksKey, out var f) ? f : null;
+        if (GearVsCharacter)
+        {
+            // the stage's items that add most to the character first: what to buy next
+            var first = Gear.Where(g => g.Gap is { IsNoise: false } x && x.Dps + x.Ehp > 0).OrderByDescending(g => g.GapOrder).ToList();
+            if (first.Count > 0)
+                GearGroups.Add(new GearGroupVm("first", Loc.T("Что взять первым"), first, [], folded?.Contains("first") != true, ToggleGearGroup));
+        }
         foreach (var (key, title) in GearGroupOrder)
         {
-            var items = Gear.Where(g => GearItemVm.GearGroup(g.Slot) == key).ToList();
+            var items = Gear.Where(g => g.Group == key).ToList();
             if (items.Count == 0) continue;
             GearGroups.Add(new GearGroupVm(key, title, items.Where(i => !i.IsSwap).ToList(), items.Where(i => i.IsSwap).ToList(),
                 folded?.Contains(key) != true, ToggleGearGroup));
@@ -330,7 +388,7 @@ public sealed partial class MainViewModel
     }
 
     // the gear tab in two groups: what is worn, then the jewels in the tree (clusters among them)
-    public IReadOnlyList<GearItemVm> GearWorn => Gear.Where(g => !g.IsJewel).ToList();
+    public IReadOnlyList<GearItemVm> GearWorn => Gear.Where(g => !g.IsJewel && !g.IsGuardian).ToList();
     public IReadOnlyList<GearItemVm> GearJewels => Gear.Where(g => g.IsJewel).ToList();
     public bool HasJewels => Gear.Any(g => g.IsJewel);
     public string JewelsCaption => Loc.T($"САМОЦВЕТЫ В ДЕРЕВЕ · {Gear.Count(g => g.IsJewel)}");
@@ -516,12 +574,124 @@ public sealed partial class MainViewModel
             }
         }
         if (Build != null) AddJewels(Build.Stages[StageIndex]);
+        if (Build?.GuardianFor(Build.Stages[StageIndex]) is { } guardian)
+            foreach (var (slot, item) in guardian.Slots)
+            {
+                GearItemVm? vm = null;
+                vm = new GearItemVm(slot, item, new RelayCommand(() => OpenTrade(vm!)), new RelayCommand(() => _ = CopyItemAsync(vm!))) { IsGuardian = true };
+                Gear.Add(vm);
+            }
         RefreshGearGroups();
         foreach (var n in new[] { nameof(HasGear), nameof(HasNoGear), nameof(GearWorn), nameof(GearJewels), nameof(HasJewels), nameof(JewelsCaption), nameof(ExpandAllText) })
             Raise(n);
         _ = LoadGearIconsAsync();
         _ = LoadGearWeightsAsync();
+        _ = LoadGearGapAsync();
     }
+
+    // ---- the gear tab against the synced character ----
+
+    /// <summary>The synced character's worn items are known: the comparison can be offered.</summary>
+    public bool CanGearVsCharacter => _char is { Gear.Count: > 0 } && Build != null;
+
+    public bool GearVsCharacter
+    {
+        get => _s.GearVsCharacter && CanGearVsCharacter;
+        set
+        {
+            if (_s.GearVsCharacter == value) return;
+            _s.GearVsCharacter = value;
+            Raise();
+            Raise(nameof(GearAsStage));
+            Save();
+            foreach (var c in Gear) c.VsCharacter = GearVsCharacter;
+            RefreshGearGroups();
+            _ = LoadGearGapAsync();
+        }
+    }
+    public bool GearAsStage { get => !GearVsCharacter; set { if (value) GearVsCharacter = false; } }
+
+    string? _gearGap;
+    /// <summary>"Ты: 8.0M DPS · 226k EHP — этап: 9.7M · 221k (DPS ×1.21)", or that PoB is counting.</summary>
+    public string? GearGapSummary { get => _gearGap; private set { if (Set(ref _gearGap, value)) Raise(nameof(HasGearGapSummary)); } }
+    public bool HasGearGapSummary => GearVsCharacter && !string.IsNullOrEmpty(_gearGap);
+
+    CancellationTokenSource? _gapCts;
+    readonly Dictionary<string, PobGap> _gapCache = new();
+
+    /// <summary>
+    /// The stage's build in the character's gear, and each of the stage's worn items put into it, by the installed PoB:
+    /// where the character is against the stage, and what to buy first. Cluster jewels and the Animate Guardian's gear
+    /// are not compared (the tree behind a cluster is the stage's; a profile has no guardian).
+    /// </summary>
+    async Task LoadGearGapAsync()
+    {
+        _gapCts?.Cancel();
+        var cts = _gapCts = new CancellationTokenSource();
+        Raise(nameof(CanGearVsCharacter));
+        Raise(nameof(GearVsCharacter));
+        Raise(nameof(GearAsStage));
+        Raise(nameof(HasGearGapSummary));
+        var on = GearVsCharacter;
+        var cards = Gear.ToList();
+        foreach (var c in cards) c.VsCharacter = on;
+        if (!on || Build is not { } build || _s.BuildXml is not { Length: > 0 } xml || _char is not { } ch || cards.Count == 0) return;
+        var stage = build.Stages[StageIndex];
+        GearGapSummary = Loc.T("Path of Building считает твой шмот в этом этапе…");
+        try
+        {
+            _pob ??= await (_pobLooking ??= Task.Run(PobWorker.TryCreate));
+            if (_pob == null) { GearGapSummary = Loc.T("Нужен установленный Path of Building"); return; }
+            if (cts.IsCancellationRequested) return;
+            var request = await Task.Run(() => PobWeights.ForStage(xml, build, stage), cts.Token);
+            var items = ch.Gear.Select(g => (g.Slot, g.PobText)).ToList();
+            var key = request + "" + string.Join("", items.Select(i => i.Slot + i.PobText));
+            if (!_gapCache.TryGetValue(key, out var gap))
+            {
+                if (await _pob.GapAsync(request, items, cts.Token) is not { } g) { GearGapSummary = Loc.T("Path of Building не посчитал сравнение"); return; }
+                if (_gapCache.Count > 8) _gapCache.Clear();
+                _gapCache[key] = gap = g;
+            }
+            if (cts.IsCancellationRequested) return;
+
+            // the character's items by PoB slot; a jewel where the worker put it ("J3" → "Jewel 26725")
+            var mine = new Dictionary<string, CharacterItem>();
+            foreach (var g in ch.Gear)
+                mine[g.Slot.StartsWith('J') && gap.Worn.TryGetValue(g.Slot, out var at0) ? at0 : g.Slot] = g;
+            foreach (var card in cards.Where(c => !c.IsGuardian && !c.IsSwap && c.Slot != "Cluster"))
+            {
+                var place = card.IsJewel ? "Jewel " + card.Socket : card.Slot;
+                var at = gap.For(place);
+                var used = at?.Used ?? place;
+                card.Mine = mine.TryGetValue(used, out var m) ? MineCard(m) : null;
+                if (at != null) card.Gap = gap.Gain(at);
+            }
+            GearGapSummary = Loc.T($"Ты: {Short(gap.Dps)} DPS · {Short(gap.Ehp)} EHP — этап: {Short(gap.GoalDps)} · {Short(gap.GoalEhp)}")
+                             + (gap.Dps > 0 ? Loc.T($" (DPS ×{(gap.GoalDps / gap.Dps).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)})") : "");
+            RefreshGearGroups();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { Log.Write("pob: gap failed: " + ex.Message); GearGapSummary = Loc.T("Path of Building не посчитал сравнение"); }
+    }
+
+    /// <summary>The character's item as a card like the stage's, its art from the profile.</summary>
+    GearItemVm MineCard(CharacterItem m)
+    {
+        GearItemVm? vm = null;
+        vm = new GearItemVm(m.Slot, m.Item, new RelayCommand(() => OpenTrade(vm!)), new RelayCommand(() => _ = CopyItemAsync(vm!)));
+        if (m.IconUrl is { } url)
+            _ = Task.Run(async () =>
+            {
+                if (await ItemIcons.FileFor(_http, url) is { } path && LoadPicture(path) is { } pic)
+                    System.Windows.Application.Current?.Dispatcher.Invoke(() => vm.Icon = pic);
+            });
+        return vm;
+    }
+
+    static string Short(double v) => v >= 1e6
+        ? (v / 1e6).ToString("0.0#", System.Globalization.CultureInfo.InvariantCulture) + "M"
+        : v >= 1e3 ? (v / 1e3).ToString("0", System.Globalization.CultureInfo.InvariantCulture) + "k"
+        : v.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
 
     PobWorker? _pob;
     Task<PobWorker?>? _pobLooking;
@@ -551,10 +721,27 @@ public sealed partial class MainViewModel
                 _weightsCache[request] = weights = w;
             }
             if (cts.IsCancellationRequested) return;
-            foreach (var card in cards) card.Weight = weights.For(card.Slot, card.Socket);
+            foreach (var card in cards) card.Weight = weights.For(card.WeightSlot, card.Socket);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { Log.Write("pob: weights failed: " + ex.Message); }
+    }
+
+    /// <summary>
+    /// The price check's "в билде" line: items put into the loaded build's current stage by the installed PoB. Null
+    /// without a build; a PoB that is not there answers null later (the line just stays away).
+    /// </summary>
+    Func<IReadOnlyList<string>, Task<PobSwap?>>? PobInBuild()
+    {
+        if (Build is not { } build || _s.BuildXml is not { Length: > 0 } xml) return null;
+        var stage = build.Stages[StageIndex];
+        return async items =>
+        {
+            _pob ??= await (_pobLooking ??= Task.Run(PobWorker.TryCreate));
+            if (_pob == null) return null;
+            var request = await Task.Run(() => PobWeights.ForStage(xml, build, stage));
+            return await _pob.SwapAsync(request, items);
+        };
     }
 
     /// <summary>Jewels in the stage's tree after the worn items; a cluster lists what of it the tree takes.</summary>

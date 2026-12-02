@@ -17,6 +17,8 @@ public sealed class PobWorker : IDisposable
 {
     public const string Arg = "--pob-worker";
     const string Prefix = "@@";
+    const string SwapVerb = "swap";
+    const string GapVerb = "gap";
 
     readonly string _pobDir;
     readonly SemaphoreSlim _gate = new(1, 1);
@@ -65,7 +67,36 @@ public sealed class PobWorker : IDisposable
     /// Each worn item's share of the build's DPS and EHP on PoB's own numbers; null when PoB fails on it. The first
     /// call waits for PoB to start (a few seconds).
     /// </summary>
-    public async Task<BuildWeights?> WeightsAsync(string xml, CancellationToken ct = default)
+    public async Task<BuildWeights?> WeightsAsync(string xml, CancellationToken ct = default) =>
+        await AskAsync(B64(xml), TimeSpan.FromSeconds(60), ct) is { } a ? PobWeights.Parse(a) : null;
+
+    /// <summary>
+    /// Items put into the build one at a time, each in the place where it gains most (<see cref="SwapGain"/>):
+    /// the copied text of an item ("T:…") or the trade's item JSON ("J:…"). No items: the build's own numbers. Null
+    /// when PoB fails on the build.
+    /// </summary>
+    public async Task<PobSwap?> SwapAsync(string xml, IReadOnlyList<string> items, CancellationToken ct = default) =>
+        await AskAsync(SwapVerb + " " + B64(xml) + string.Concat(items.Select(i => " " + B64(i))), TimeSpan.FromSeconds(120), ct) is { } a
+            ? PobSwap.Parse(a, items.Count)
+            : null;
+
+    /// <summary>
+    /// The stage's build in the character's items (slot, PoB item text), and each of the stage's items put into that;
+    /// null when PoB fails on it.
+    /// </summary>
+    public async Task<PobGap?> GapAsync(string xml, IReadOnlyList<(string Slot, string Text)> items, CancellationToken ct = default) =>
+        await AskAsync(GapVerb + " " + B64(xml) + string.Concat(items.Select(i => " " + B64(i.Slot + "\t" + i.Text))), TimeSpan.FromSeconds(180), ct) is { } a
+            ? PobGap.Parse(a)
+            : null;
+
+    /// <summary>
+    /// A build or an item for the worker, line ends made "\n": a build kept with "\r\r\n" in its item texts had PoB read
+    /// each mod line with a "\r" on its end, and miss some (the same gear counted 6.7M instead of 8.3M DPS).
+    /// </summary>
+    static string B64(string s) => Convert.ToBase64String(Encoding.UTF8.GetBytes(s.Replace("\r\n", "\n").Replace('\r', '\n')));
+
+    /// <summary>One request line, one answer; null (logged) when PoB fails or does not answer in time.</summary>
+    async Task<string?> AskAsync(string line, TimeSpan timeout, CancellationToken ct)
     {
         if (_broken) return null;
         await _gate.WaitAsync(ct);
@@ -74,12 +105,12 @@ public sealed class PobWorker : IDisposable
             ct.ThrowIfCancellationRequested();
             var proc = await EnsureStartedAsync();
             if (proc == null) return null;
-            await proc.StandardInput.WriteLineAsync(Convert.ToBase64String(Encoding.UTF8.GetBytes(xml)));
+            await proc.StandardInput.WriteLineAsync(line);
             await proc.StandardInput.FlushAsync();
-            var answer = await ReadAnswerAsync(proc, TimeSpan.FromSeconds(60));
+            var answer = await ReadAnswerAsync(proc, timeout);
             if (answer == null) { Stop(); return null; }
             if (answer.StartsWith("error ", StringComparison.Ordinal)) { Log.Write("pob: " + answer[6..]); return null; }
-            return PobWeights.Parse(answer);
+            return answer;
         }
         finally { _gate.Release(); }
     }
@@ -170,10 +201,18 @@ public sealed class PobWorker : IDisposable
             using var stdin = new StreamReader(Console.OpenStandardInput(), Encoding.UTF8);
             while (stdin.ReadLine() is { } line)
             {
-                string xml;
-                try { xml = Encoding.UTF8.GetString(Convert.FromBase64String(line.Trim())); }
+                // "<base64 xml>" → the weights; "swap <base64 xml> <base64 item>…" → the items put into the build;
+                // "gap <base64 stage> <base64 slot⇥item text>…" → the character's gear in the stage
+                var parts = line.Trim().Split(' ');
+                var fn = parts[0] switch { SwapVerb => "FX_Swap", GapVerb => "FX_Gap", _ => "FX_Weights" };
+                var swap = fn != "FX_Weights";
+                string payload;
+                try
+                {
+                    payload = string.Join('\x1e', parts.Skip(swap ? 1 : 0).Select(p => Encoding.UTF8.GetString(Convert.FromBase64String(p))));
+                }
                 catch (FormatException) { Answer("error bad request"); continue; }
-                Answer(Lua.Call(L, "FX_Weights", xml, out var result) is { } err ? "error " + err : result);
+                Answer(Lua.Call(L, fn, payload, out var result) is { } err ? "error " + err : result);
             }
             return 0;
         }

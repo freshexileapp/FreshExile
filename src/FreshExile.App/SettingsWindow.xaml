@@ -284,19 +284,6 @@
                                     </CheckBox>
                                 </Border>
                             </Border>
-
-                            <!-- the character: the gems it already wears, its tree for the comparison -->
-                            <l:OrnamentDivider Style="{StaticResource SectionHeader}" Text="{l:T 'Персонаж · публичный профиль'}"/>
-                            <UniformGrid Rows="1" Margin="0,0,-8,0">
-                                <TextBox Style="{StaticResource Field}" Tag="{l:T 'Аккаунт, например Name#1234'}" Text="{Binding Account}" Margin="0,0,8,0"/>
-                                <TextBox Style="{StaticResource Field}" Tag="{l:T 'Имя персонажа'}" Text="{Binding Character}" Margin="0,0,8,0"/>
-                            </UniformGrid>
-                            <Button Style="{StaticResource PrimaryButton}" Content="{Binding SyncButtonText}" Command="{Binding SyncCharacterCommand}" Margin="0,8,0,0"
-                                    HorizontalAlignment="Left" Padding="16,7"/>
-                            <TextBlock Text="{Binding CharStatus}" Style="{StaticResource Hint}"/>
-                            <TextBlock Text="{Binding CharError}" Style="{StaticResource ErrorText}" Visibility="{Binding HasCharError, Converter={StaticResource Vis}}"/>
-                            <TextBlock Style="{StaticResource Hint}"
-                                       Text="{l:T 'Отметит гемы, которые уже стоят в шмотках, и даст сравнить дерево с реальным персонажем.'}"/>
                         </StackPanel>
 
                         <!-- ===== tracking: the master switch and what of it ===== -->
@@ -355,6 +342,19 @@
                                         ToolTip="{l:T 'Для PoB, который меняется по ходу игры (стример): то, что сейчас по ссылке, добавится к твоему билду новым этапом «Ур. N». Сохраняется сам билд, не ссылка: прошлые этапы не меняются.'}"/>
                             </UniformGrid>
                             <TextBlock Text="{Binding BuildError}" Style="{StaticResource ErrorText}" Visibility="{Binding HasBuildError, Converter={StaticResource Vis}}"/>
+
+                            <!-- the character: the gems it already wears, its tree for the comparison -->
+                            <l:OrnamentDivider Style="{StaticResource SectionHeader}" Text="{l:T 'Персонаж · публичный профиль'}"/>
+                            <UniformGrid Rows="1" Margin="0,0,-8,0">
+                                <TextBox Style="{StaticResource Field}" Tag="{l:T 'Аккаунт, например Name#1234'}" Text="{Binding Account}" Margin="0,0,8,0"/>
+                                <TextBox Style="{StaticResource Field}" Tag="{l:T 'Имя персонажа'}" Text="{Binding Character}" Margin="0,0,8,0"/>
+                            </UniformGrid>
+                            <Button Style="{StaticResource PrimaryButton}" Content="{Binding SyncButtonText}" Command="{Binding SyncCharacterCommand}" Margin="0,8,0,0"
+                                    HorizontalAlignment="Left" Padding="16,7"/>
+                            <TextBlock Text="{Binding CharStatus}" Style="{StaticResource Hint}"/>
+                            <TextBlock Text="{Binding CharError}" Style="{StaticResource ErrorText}" Visibility="{Binding HasCharError, Converter={StaticResource Vis}}"/>
+                            <TextBlock Style="{StaticResource Hint}"
+                                       Text="{l:T 'Отметит гемы, которые уже стоят в шмотках, и даст сравнить дерево с реальным персонажем.'}"/>
 
                             <!-- the open build: a card of its own, never a line in the list -->
                             <StackPanel Visibility="{Binding HasCurrentRecent, Converter={StaticResource Vis}}">
@@ -437,7 +437,20 @@
                                                 <ColumnDefinition Width="96"/>
                                                 <ColumnDefinition Width="6"/>
                                                 <ColumnDefinition Width="96"/>
+                                                <ColumnDefinition Width="Auto"/>
                                             </Grid.ColumnDefinitions>
+                                            <!-- a snapshot's stage: ✕, then "Удалить? Да · Нет" in its place -->
+                                            <StackPanel Grid.Column="4" Orientation="Horizontal" Margin="4,0,0,0" VerticalAlignment="Center"
+                                                        Visibility="{Binding CanDelete, Converter={StaticResource Vis}}">
+                                                <Button Style="{StaticResource IconButton}" Content="&#xE711;" FontSize="{StaticResource FsCaption}" Command="{Binding DeleteCommand}"
+                                                        ToolTip="{l:T 'Удалить этап'}" Visibility="{Binding NotConfirming, Converter={StaticResource Vis}}"/>
+                                                <StackPanel Orientation="Horizontal" Visibility="{Binding Confirming, Converter={StaticResource Vis}}">
+                                                    <Button Style="{StaticResource SmallButton}" Content="{l:T 'Удалить'}" Background="{StaticResource DangerSoft}" BorderBrush="{StaticResource Danger}"
+                                                            Foreground="{StaticResource DangerText}" Command="{Binding DeleteCommand}" Margin="0,0,4,0"/>
+                                                    <Button Style="{StaticResource SmallButton}" Content="{l:T 'Нет'}" Background="Transparent" BorderBrush="{StaticResource LineStrong}"
+                                                            Foreground="{StaticResource Text2}" Command="{Binding CancelDeleteCommand}"/>
+                                                </StackPanel>
+                                            </StackPanel>
                                             <TextBox Style="{StaticResource Field}" Padding="8,5" FontSize="{StaticResource FsSmall}" Margin="0,0,10,0" MaxLength="40"
                                                      Tag="{Binding Title}" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}"
                                                      ToolTip="{l:T 'Своё название этапа; пусто = как в PoB. Автопереключение смотрит на название из PoB.'}"/>

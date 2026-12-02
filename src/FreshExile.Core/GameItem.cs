@@ -68,6 +68,11 @@ public sealed partial record GameItem
     public int? MapQuantity { get; init; }
     public int? MapRarity { get; init; }
     public int? MapPackSize { get; init; }
+    /// <summary>"More Maps: +35%", "More Scarabs", "More Currency", "More Divination Cards" of the property block.</summary>
+    public int? MapMoreMaps { get; init; }
+    public int? MapMoreScarabs { get; init; }
+    public int? MapMoreCurrency { get; init; }
+    public int? MapMoreCards { get; init; }
     /// <summary>"Area Level: 80" of a heist contract (and a map's own line).</summary>
     public int? AreaLevel { get; init; }
     /// <summary>A contract's job, "Requires Agility (Level 1)" → (Agility, 1).</summary>
@@ -171,6 +176,7 @@ public sealed partial record GameItem
         int itemLevel = 0, quality = 0, requiredLevel = 0;
         int? armour = null, evasion = null, es = null, ward = null, gemLevel = null, mapTier = null;
         int? mapDrops = null, mapQuantity = null, mapRarity = null, mapPackSize = null;
+        int? moreMaps = null, moreScarabs = null, moreCurrency = null, moreCards = null;
         string? sockets = null;
         int? areaLevel = null;
         string? heistJob = null;
@@ -244,6 +250,10 @@ public sealed partial record GameItem
                     case "Item Quantity": mapQuantity = v; props++; break;
                     case "Item Rarity": mapRarity = v; props++; break;
                     case "Monster Pack Size": mapPackSize = v; props++; break;
+                    case "More Maps": moreMaps = v; props++; break;
+                    case "More Scarabs": moreScarabs = v; props++; break;
+                    case "More Currency": moreCurrency = v; props++; break;
+                    case "More Divination Cards": moreCards = v; props++; break;
                     default: props++; break;
                 }
             }
@@ -297,6 +307,7 @@ public sealed partial record GameItem
             ItemLevel = itemLevel, RequiredLevel = requiredLevel, Quality = quality, Sockets = sockets,
             Armour = armour, Evasion = evasion, EnergyShield = es, Ward = ward, GemLevel = gemLevel, MapTier = mapTier,
             MapDrops = mapDrops, MapQuantity = mapQuantity, MapRarity = mapRarity, MapPackSize = mapPackSize,
+            MapMoreMaps = moreMaps, MapMoreScarabs = moreScarabs, MapMoreCurrency = moreCurrency, MapMoreCards = moreCards,
             AreaLevel = areaLevel, HeistJob = heistJob, HeistJobLevel = heistJobLevel,
             Corrupted = corrupted, Mirrored = mirrored, Unidentified = unidentified, FracturedItem = fracturedItem, Foulborn = foulborn, Mods = mods,
         };
@@ -505,7 +516,7 @@ public sealed partial record GameItem
 
     #endregion
 
-    [GeneratedRegex(@"^(Quality|Armour|Evasion Rating|Energy Shield|Ward|Level|Map Tier|Chance to Block|Physical Damage|Elemental Damage|Critical Strike Chance|Attacks per Second|Weapon Range|Stack Size|Atlas Drops|Item Quantity|Item Rarity|Monster Pack Size|Experience|Charges per use|Lasts|Recovers|Consumes)[^:]*:\s*(.*)$")]
+    [GeneratedRegex(@"^(Quality|Armour|Evasion Rating|Energy Shield|Ward|Level|Map Tier|Chance to Block|Physical Damage|Elemental Damage|Critical Strike Chance|Attacks per Second|Weapon Range|Stack Size|Atlas Drops|Item Quantity|Item Rarity|Monster Pack Size|More Maps|More Scarabs|More Currency|More Divination Cards|Experience|Charges per use|Lasts|Recovers|Consumes)[^:]*:\s*(.*)$")]
     private static partial Regex PropRx();
     [GeneratedRegex(@"\(Tier: (\d+)\)")] private static partial Regex TierRx();
     [GeneratedRegex(@"^Map \(Tier (\d+)\)$")] private static partial Regex MapBaseRx();

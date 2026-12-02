@@ -231,7 +231,8 @@ public static partial class TooltipText
     [
         "Quality", "Armour", "Evasion Rating", "Energy Shield", "Ward", "Level", "Map Tier", "Chance to Block", "Physical Damage",
         "Elemental Damage", "Chaos Damage", "Critical Strike Chance", "Attacks per Second", "Weapon Range", "Stack Size", "Area Level",
-        "Atlas Drops", "Item Quantity", "Item Rarity", "Monster Pack Size", "Experience",
+        "Atlas Drops", "Item Quantity", "Item Rarity", "Monster Pack Size",
+        "More Maps", "More Scarabs", "More Currency", "More Divination Cards", "Experience",
     ];
 
     static string Prop(string key) => Props.FirstOrDefault(p => p.Equals(key.Trim(), StringComparison.OrdinalIgnoreCase)) ?? Title(key);

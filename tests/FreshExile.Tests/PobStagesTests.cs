@@ -84,4 +84,78 @@ public class PobStagesTests
         Assert.Equal(PobStages.Outcome.Started, o);
         Assert.Single(BuildParser.Parse(b).Stages);
     }
+
+    // a live PoB with an Animate Guardian: the gem names the set the minion wears, apart from the character's
+    static string WithGuardian(int level, string nodes, string guardianHelmet) => $"""
+        <PathOfBuilding>
+          <Build level="{level}" className="Templar" ascendClassName="None"/>
+          <Tree activeSpec="1"><Spec title="Main" nodes="{nodes}" treeVersion="3_26"/></Tree>
+          <Skills activeSkillSet="1"><SkillSet id="1" title="Main"><Skill label=""><Gem nameSpec="Animate Guardian" skillId="AnimateGuardian" level="20" enabled="true" skillMinionItemSet="2" skillMinionItemSetCalcs="2"/></Skill></SkillSet></Skills>
+          <Items activeItemSet="1">
+            <Item id="1">Rarity: RARE
+        Doom Crown
+        Iron Hat</Item>
+            <Item id="2">Rarity: UNIQUE
+        {guardianHelmet}
+        Leather Cap</Item>
+            <ItemSet id="1" title="Main"><Slot name="Helmet" itemId="1"/></ItemSet>
+            <ItemSet id="2" title="Animate Guardian"><Slot name="Helmet" itemId="2"/></ItemSet>
+          </Items>
+        </PathOfBuilding>
+        """;
+
+    [Fact]
+    public void The_animate_guardians_gear_goes_along_with_the_stages_and_its_change_alone_is_saved()
+    {
+        var (a, _, _) = PobStages.Append(null, WithGuardian(90, "1,2", "Glimpse"));
+        var (b, o2, _) = PobStages.Append(a, WithGuardian(95, "1,2,3", "Glimpse"));
+        Assert.Equal(PobStages.Outcome.Appended, o2);
+
+        var build = BuildParser.Parse(b);
+        Assert.Equal(2, build.Stages.Count);
+        // the stages wear the character's gear, the guardian keeps its own set
+        Assert.All(build.Stages, st => Assert.Equal("Iron Hat", build.GearFor(st)!.Value.Set.Slots.Single().Item.BaseType));
+        Assert.Equal("Glimpse", build.GuardianFor(build.Stages[1])!.Slots.Single().Item.Name);
+        Assert.Single(build.ItemSets, s => s.IsGuardian);
+
+        var root = System.Xml.Linq.XElement.Parse(b);
+        var guardianId = root.Element("Items")!.Elements("ItemSet").Single(s => (string?)s.Attribute("title") == PobStages.GuardianTitle).Attribute("id")!.Value;
+        Assert.All(root.Descendants("Gem"), g => Assert.Equal(guardianId, (string?)g.Attribute("skillMinionItemSet")));
+        Assert.Equal((string?)root.Element("Items")!.Attribute("activeItemSet"), root.Element("Items")!.Elements("ItemSet").Last(s => (string?)s.Attribute("title") != PobStages.GuardianTitle).Attribute("id")!.Value);
+
+        // the same tree and gems, another helmet on the guardian: no new stage, the guardian's set replaced
+        var (c, o3, _) = PobStages.Append(b, WithGuardian(95, "1,2,3", "Kingmaker"));
+        Assert.Equal(PobStages.Outcome.Guardian, o3);
+        var after = BuildParser.Parse(c);
+        Assert.Equal(2, after.Stages.Count);
+        Assert.Equal("Kingmaker", after.GuardianFor(after.Stages[1])!.Slots.Single().Item.Name);
+        Assert.Equal(PobStages.Outcome.Unchanged, PobStages.Append(c, WithGuardian(95, "1,2,3", "Kingmaker")).Outcome);
+    }
+
+    [Fact]
+    public void A_stage_removed_takes_its_tree_gems_and_gear_along_and_the_next_snapshot_still_appends()
+    {
+        var (a, _, _) = PobStages.Append(null, Live(12, "1,2", "Fireball", "Doom Crown"));
+        var (b, _, _) = PobStages.Append(a, Live(38, "1,2,3", "Arc", "Grim Visor"));
+        var (c, _, _) = PobStages.Append(b, Live(60, "1,2,3,4", "Spark", "Storm Hat"));
+
+        var removed = PobStages.Remove(c, 1)!;
+        var build = BuildParser.Parse(removed);
+        Assert.Equal(["Ур. 12", "Ур. 60"], build.Stages.Select(s => s.Title));
+        Assert.Equal(["Fireball", "Spark"], build.Stages.Select(s => s.AllGems.Single().Name));
+        Assert.Equal(["Doom Crown", "Storm Hat"], build.Stages.Select(s => build.GearFor(s)!.Value.Set.Slots.Single().Item.Name));
+        // the removed stage's helmet is gone with it
+        Assert.DoesNotContain("Grim Visor", removed);
+
+        var (d, o, _) = PobStages.Append(removed, Live(70, "1,2,3,4,5", "Arc", "Grim Visor"));
+        Assert.Equal(PobStages.Outcome.Appended, o);
+        var after = BuildParser.Parse(d);
+        Assert.Equal(3, after.Stages.Count);
+        Assert.Equal("Arc", after.Stages[2].AllGems.Single().Name);
+        Assert.Equal("Grim Visor", after.GearFor(after.Stages[2])!.Value.Set.Slots.Single().Item.Name);
+
+        // the only stage stays, and a plain PoB is not ours to cut
+        Assert.Null(PobStages.Remove(a, 0));
+        Assert.Null(PobStages.Remove(Live(12, "1", "Fireball", "Doom Crown"), 0));
+    }
 }

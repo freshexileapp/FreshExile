@@ -90,12 +90,20 @@ public sealed record Build(string ClassName, string Ascendancy, int Level, IRead
     /// </summary>
     public (ItemSet Set, bool Exact)? GearFor(Stage stage)
     {
-        if (ItemSets.Count == 0) return null;
-        var i = BuildParser.MatchTitle(ItemSets.Select(s => s.Title).ToList(), stage.Title);
-        if (i >= 0) return (ItemSets[i], true);
-        if (ItemSets.Count == 1) return (ItemSets[0], true);
-        return (ItemSets[ActiveItemSet >= 0 ? ActiveItemSet : ItemSets.Count - 1], false);
+        // the Animate Guardian's set is not the character's gear
+        var sets = ItemSets.Where(s => !s.IsGuardian).ToList();
+        if (sets.Count == 0) return null;
+        var i = BuildParser.MatchTitle(sets.Select(s => s.Title).ToList(), stage.Title);
+        if (i >= 0) return (sets[i], true);
+        if (sets.Count == 1) return (sets[0], true);
+        var active = ActiveItemSet >= 0 && !ItemSets[ActiveItemSet].IsGuardian ? ItemSets[ActiveItemSet] : sets[^1];
+        return (active, false);
     }
+
+    /// <summary>The Animate Guardian's gear when the stage's gems raise one; null otherwise.</summary>
+    public ItemSet? GuardianFor(Stage stage) =>
+        stage.AllGems.Any(g => g.Enabled && g.Name.StartsWith("Animate Guardian", StringComparison.Ordinal))
+            ? ItemSets.FirstOrDefault(s => s.IsGuardian && s.Slots.Count > 0) : null;
 
     /// <summary>Stable id used to keep "bought" marks per build.</summary>
     public string Id

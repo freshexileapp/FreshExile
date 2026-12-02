@@ -357,7 +357,7 @@ public sealed partial class MainViewModel : Observable
 
             var build = BuildParser.Parse(merged);
             // a grown chain is the same build: its key, and so its marks, stay; a new chain is a build of its own
-            if (outcome != PobStages.Outcome.Appended || _s.BuildId == null) _s.BuildId = NewBuildKey();
+            if (outcome is not (PobStages.Outcome.Appended or PobStages.Outcome.Guardian) || _s.BuildId == null) _s.BuildId = NewBuildKey();
             _s.BuildXml = merged;
             _s.BuildInput = BuildInput.Trim();
             _s.StageIndex = build.Stages.Count - 1;
@@ -366,7 +366,12 @@ public sealed partial class MainViewModel : Observable
             _tab = Tab.Gems;
             RaisePages();
             RememberBuild();
-            Toast(outcome == PobStages.Outcome.Started ? Loc.T($"Новый билд из снимков · этап «{title}»") : Loc.T($"Сохранён этап {build.Stages.Count} · «{title}»"));
+            Toast(outcome switch
+            {
+                PobStages.Outcome.Started => Loc.T($"Новый билд из снимков · этап «{title}»"),
+                PobStages.Outcome.Guardian => Loc.T("Этап тот же, обновлён шмот Animated Guardian"),
+                _ => Loc.T($"Сохранён этап {build.Stages.Count} · «{title}»"),
+            });
             Save();
         }
         catch (PobFormatException ex) { BuildError = ex.Message; }

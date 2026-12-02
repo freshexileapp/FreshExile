@@ -96,7 +96,11 @@ public sealed record PobItem(int Id, ItemRarity Rarity, string Name, string Base
 }
 
 /// <summary>A PoB item set: slot name ("Helmet", "Ring 1") → item.</summary>
-public sealed record ItemSet(string Title, IReadOnlyList<(string Slot, PobItem Item)> Slots);
+public sealed record ItemSet(string Title, IReadOnlyList<(string Slot, PobItem Item)> Slots)
+{
+    /// <summary>The set the Animate Guardian is dressed from (PoB's import titles it so): not a stage's gear.</summary>
+    public bool IsGuardian => Title == PobStages.GuardianTitle;
+}
 
 public static partial class PobItems
 {

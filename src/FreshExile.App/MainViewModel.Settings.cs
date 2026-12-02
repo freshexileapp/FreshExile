@@ -5,8 +5,19 @@ namespace FreshExile.App;
 
 /// <summary>One stage row in settings: start character level and start map tier (custom or read from the title).</summary>
 public sealed class StageLevelVm(int index, string title, int? auto, int? custom, int? autoTier, int? customTier, Action<StageLevelVm> onChanged,
-    string? name = null, Action<StageLevelVm>? onRenamed = null) : Observable
+    string? name = null, Action<StageLevelVm>? onRenamed = null, Action<StageLevelVm>? onDelete = null) : Observable
 {
+    /// <summary>A stage of a guide made of snapshots can be removed: the first click asks, the second removes.</summary>
+    public bool CanDelete => onDelete != null;
+
+    bool _confirming;
+    public bool Confirming { get => _confirming; private set { if (Set(ref _confirming, value)) Raise(nameof(NotConfirming)); } }
+    public bool NotConfirming => !_confirming;
+
+    RelayCommand? _delete, _cancelDelete;
+    public RelayCommand DeleteCommand => _delete ??= new RelayCommand(() => { if (Confirming) onDelete?.Invoke(this); else Confirming = true; });
+    public RelayCommand CancelDeleteCommand => _cancelDelete ??= new RelayCommand(() => Confirming = false);
+
     string _name = name ?? "";
 
     /// <summary>The player's own name for the stage; empty = PoB's <see cref="Title"/> (shown as the box's placeholder).</summary>
@@ -114,13 +125,15 @@ public sealed partial class MainViewModel
         _s.StageLevels.TryGetValue(MarksKey, out var custom);
         _s.StageTiers.TryGetValue(MarksKey, out var tiers);
         _s.StageNames.TryGetValue(MarksKey, out var names);
+        var deletable = PobStages.IsChain(_s.BuildXml) && Build.Stages.Count > 1;
         for (var i = 0; i < Build.Stages.Count; i++)
         {
             var title = Build.Stages[i].Title;
             int? c = custom != null && custom.TryGetValue(i, out var v) ? v : null;
             int? ct = tiers != null && tiers.TryGetValue(i, out var t) ? t : null;
             string? name = names != null && names.TryGetValue(i, out var nm) ? nm : null;
-            StageLevelRows.Add(new StageLevelVm(i, title, StageLevels.FromTitle(title), c, StageLevels.TierFromTitle(title), ct, OnStageLevelChanged, name, OnStageRenamed));
+            StageLevelRows.Add(new StageLevelVm(i, title, StageLevels.FromTitle(title), c, StageLevels.TierFromTitle(title), ct, OnStageLevelChanged, name, OnStageRenamed,
+                deletable ? DeleteStage : null));
         }
         SyncFollower();
     }
@@ -159,6 +172,34 @@ public sealed partial class MainViewModel
         {
             if (!store.TryGetValue(MarksKey, out var map)) store[MarksKey] = map = new Dictionary<int, int>();
             if (value is int v) map[row.Index] = v; else map.Remove(row.Index);
+        }
+    }
+
+    /// <summary>
+    /// A stage of a guide made of snapshots removed (a snapshot saved by mistake): the build without it, the names and
+    /// levels typed for the later stages moved up with them.
+    /// </summary>
+    void DeleteStage(StageLevelVm row)
+    {
+        if (Build == null || _s.BuildXml is not { } xml || PobStages.Remove(xml, row.Index) is not { } merged) return;
+        var key = MarksKey;
+        var i = row.Index;
+        Shift(_s.StageNames);
+        Shift(_s.StageLevels);
+        Shift(_s.StageTiers);
+        var build = BuildParser.Parse(merged);
+        _s.BuildXml = merged;
+        if (_s.StageIndex > i) _s.StageIndex--;
+        _s.StageIndex = Math.Clamp(_s.StageIndex, 0, build.Stages.Count - 1);
+        ApplyBuild(build);
+        RememberBuild();
+        Toast(Loc.T($"Этап «{row.Title}» удалён"));
+        Save();
+
+        void Shift<T>(Dictionary<string, Dictionary<int, T>> store)
+        {
+            if (!store.TryGetValue(key, out var map)) return;
+            store[key] = map.Where(kv => kv.Key != i).ToDictionary(kv => kv.Key > i ? kv.Key - 1 : kv.Key, kv => kv.Value);
         }
     }
 

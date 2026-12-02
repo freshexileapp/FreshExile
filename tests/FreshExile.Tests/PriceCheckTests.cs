@@ -97,6 +97,8 @@ public class PriceCheckTests
             Atlas Drops: +46% (augmented)
             Item Rarity: +28% (augmented)
             Monster Pack Size: +18% (augmented)
+            More Maps: +35% (augmented)
+            More Currency: +111% (augmented)
             --------
             Item Level: 83
             --------
@@ -128,6 +130,9 @@ public class PriceCheckTests
         Assert.Contains("\"map_bonus\":{\"min\":41}", q);
         Assert.Contains("\"map_iir\":{\"min\":25}", q);
         Assert.Contains("\"map_packsize\":{\"min\":16}", q);
+        Assert.Equal(111, item.MapMoreCurrency);
+        Assert.Contains("{\"id\":\"pseudo.pseudo_map_more_currency_drops\",\"value\":{\"min\":", q);
+        Assert.Contains("{\"id\":\"pseudo.pseudo_map_more_map_drops\",\"value\":{\"min\":", q);
         Assert.Contains("{\"id\":\"implicit.stat_2563183002\",\"value\":{\"option\":3}}", q);
     }
 

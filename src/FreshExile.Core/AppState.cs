@@ -98,6 +98,9 @@ public sealed class AppState
     /// <summary>Per build: the gear tab's groups folded by a click on their heading ("weapons", "flasks"…).</summary>
     public Dictionary<string, HashSet<string>> GearGroupsFolded { get; set; } = new();
 
+    /// <summary>The gear tab against the synced character: what each of the stage's items would add to it.</summary>
+    public bool GearVsCharacter { get; set; }
+
     public string ClientLogPath { get; set; } = "";
     public bool FollowGame { get; set; } = true;
 

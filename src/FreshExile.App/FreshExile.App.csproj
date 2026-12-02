@@ -15,7 +15,7 @@
     <AssemblyName>FreshExile</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>0.3.16</Version>
+    <Version>0.3.17</Version>
   </PropertyGroup>
 
   <ItemGroup>

@@ -12,6 +12,9 @@ public sealed record CharacterSnapshot(string Name, int Level, string Class, IRe
     /// <summary>Runegrafts and tattoos the character has on its tree: node → name ("Runegraft of the Warp").</summary>
     public IReadOnlyDictionary<int, string> Overrides { get; init; } = new Dictionary<int, string>();
 
+    /// <summary>What the character wears (not the swap set), as PoB reads it: for the gear tab's comparison with the stage.</summary>
+    public IReadOnlyList<CharacterItem> Gear { get; init; } = [];
+
     public bool HasGem(Gem g) => GemKeys.Contains(g.Key) || GemKeys.Contains(Gem.GemKey(g.Name + " Support"));
 }
 
@@ -55,6 +58,7 @@ public sealed class PoeApi(HttpClient http)
         {
             MasteryEffects = ReadMasteryEffects(passives.RootElement),
             Overrides = ReadOverrides(passives.RootElement),
+            Gear = [.. CharacterGear.Read(root), .. CharacterGear.ReadJewels(passives.RootElement)],
         };
     }
 

@@ -37,7 +37,7 @@ public sealed partial class MainViewModel
             return (null, Loc.T($"Наведи мышь на предмет в игре и нажми {KeyText(HotkeyActions.Price)}. Можно и так: Ctrl+C на предмете, потом сочетание вне игры."));
         if (item.Unidentified && item.Rarity != ItemRarity.Unique)
             return (null, Loc.T("Предмет не опознан: цена зависит от модов, сначала опознай его."));
-        return await PreparePriceCheckAsync(item, pick);
+        return await PreparePriceCheckAsync(item, pick, text);
     }
 
     /// <summary>The in-game mercenary window, cut out of a capture: read and priced as a warrant of its build.</summary>
@@ -105,7 +105,8 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>The window model for an item already in hand: copied in game, or picked by name in the search window.</summary>
-    public async Task<(PriceCheckViewModel? Vm, string? Error)> PreparePriceCheckAsync(GameItem item, IReadOnlyCollection<string>? pick = null)
+    /// <param name="text">The item's copied text, when it was copied: put into the build beside the offers.</param>
+    public async Task<(PriceCheckViewModel? Vm, string? Error)> PreparePriceCheckAsync(GameItem item, IReadOnlyCollection<string>? pick = null, string? text = null)
     {
         TradeLink trade;
         try { trade = await EnsureTradeAsync(); }
@@ -151,6 +152,8 @@ public sealed partial class MainViewModel
         {
             TopMods = CurrentTopMods(),
             SendWhisper = SendChat,
+            InBuild = PobInBuild(),
+            OwnText = text,
         };
         AddOils(vm);
         await AddUniqueChoicesAsync(vm, item, trade);

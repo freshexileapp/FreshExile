@@ -201,11 +201,16 @@
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
                             <TextBox x:Name="PopupInput" Style="{StaticResource Field}" FontSize="{StaticResource FsSmall}" Padding="8,6" TextWrapping="NoWrap"
                                      Tag="{l:T 'Вставить ссылку pobb.in / pastebin или код PoB'}" Text="{Binding BuildInput, UpdateSourceTrigger=PropertyChanged}"/>
                             <Button Grid.Column="1" Style="{StaticResource PrimaryButton}" Content="{Binding LoadButtonText}" Command="{Binding LoadBuildCommand}"
                                     Padding="12,0" Margin="6,0,0,0" FontSize="{StaticResource FsSmall}"/>
+                            <!-- the same PoB as the open build, as it is now: one more stage (or the guardian's gear brought up to date) -->
+                            <Button Grid.Column="2" Style="{StaticResource GhostButton}" Content="{Binding SaveStageText}" Command="{Binding SaveStageCommand}"
+                                    Padding="10,0" Margin="6,0,0,0" FontSize="{StaticResource FsSmall}"
+                                    ToolTip="{l:T 'Для PoB, который меняется по ходу игры (стример): то, что сейчас по ссылке, добавится к твоему билду новым этапом «Ур. N». Сохраняется сам билд, не ссылка: прошлые этапы не меняются.'}"/>
                         </Grid>
                         <TextBlock Text="{Binding BuildError}" FontSize="{StaticResource FsSmall}" Foreground="{StaticResource DangerText}" TextWrapping="Wrap" Margin="2,6,0,0"
                                    Visibility="{Binding HasBuildError, Converter={StaticResource Vis}}"/>
@@ -712,6 +717,45 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,12,6,0"
                               Visibility="{Binding ShowGear, Converter={StaticResource Vis}}">
                     <ScrollViewer.Resources>
+                        <!-- the character's item inside a stage card: art, name, base, the mods as the game paints them -->
+                        <DataTemplate x:Key="MineCard">
+                            <Border Background="{StaticResource Well}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="{StaticResource RadiusM}" Padding="8,6">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Width="32" Height="32" CornerRadius="{StaticResource RadiusS}" Background="{StaticResource Surface}" VerticalAlignment="Center">
+                                            <Image Source="{Binding Icon}" Margin="2" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Title}" Foreground="{Binding RarityBrush}" FontFamily="{StaticResource DisplayFont}"
+                                                       FontSize="{StaticResource FsBody}" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding BaseType}" Foreground="{StaticResource Text2}" FontSize="{StaticResource FsCaption}"
+                                                       Visibility="{Binding ShowBase, Converter={StaticResource Vis}}"/>
+                                        </StackPanel>
+                                    </Grid>
+                                    <ItemsControl ItemsSource="{Binding Implicits}" Margin="0,6,0,0" Visibility="{Binding HasImplicits, Converter={StaticResource Vis}}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding Text}" Foreground="{Binding Brush}" FontSize="{StaticResource FsSmall}" TextWrapping="Wrap"/>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <Border Height="1" Margin="0,6,40,1" Background="{StaticResource Line}" Visibility="{Binding HasImplicits, Converter={StaticResource Vis}}"/>
+                                    <ItemsControl ItemsSource="{Binding Explicits}" Margin="0,5,0,0" Visibility="{Binding HasExplicits, Converter={StaticResource Vis}}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding Text}" Foreground="{Binding Brush}" FontSize="{StaticResource FsSmall}" TextWrapping="Wrap" Margin="0,0,0,1"/>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <TextBlock Text="Corrupted" Foreground="{Binding CorruptBrush}" FontSize="{StaticResource FsSmall}" Margin="0,5,0,0"
+                                               Visibility="{Binding Corrupted, Converter={StaticResource Vis}}"/>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
                         <DataTemplate x:Key="GearRow">
                             <Grid Margin="0,0,0,4">
                             <Border x:Name="card" Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" CornerRadius="{StaticResource RadiusM}"
@@ -737,12 +781,19 @@
                                                 <TextBlock Text="{Binding Title}" Foreground="{Binding RarityBrush}" FontFamily="{StaticResource DisplayFont}"
                                                            FontSize="{StaticResource FsSection}" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
                                                 <TextBlock Text="{Binding SlotText}" FontSize="{StaticResource FsCaption}" Foreground="{StaticResource Text3}"/>
+                                                <TextBlock Text="{Binding MineLine}" FontSize="{StaticResource FsCaption}" Foreground="{StaticResource Text2}" TextTrimming="CharacterEllipsis"
+                                                           Visibility="{Binding HasMineLine, Converter={StaticResource Vis}}"/>
                                             </StackPanel>
                                             <!-- what the item is worth to the build on PoB's numbers ("DPS 57% · EHP 4%"), across the row's middle -->
                                             <TextBlock Grid.Column="2" Text="{Binding WeightText}" FontSize="{StaticResource FsCaption}" Foreground="{Binding WeightBrush}"
                                                        HorizontalAlignment="Right" VerticalAlignment="Center" Margin="8,0,6,0"
                                                        ToolTip="{Binding WeightTip}" Background="Transparent"
-                                                       Visibility="{Binding HasWeight, Converter={StaticResource Vis}}"/>
+                                                       Visibility="{Binding ShowWeight, Converter={StaticResource Vis}}"/>
+                                            <!-- against the character: what this item would add to the character's gear -->
+                                            <TextBlock Grid.Column="2" Text="{Binding GapText}" FontSize="{StaticResource FsCaption}" Foreground="{Binding GapBrush}"
+                                                       FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="8,0,6,0"
+                                                       ToolTip="{Binding GapTip}" Background="Transparent"
+                                                       Visibility="{Binding HasGap, Converter={StaticResource Vis}}"/>
                                             <TextBlock x:Name="chevron" Grid.Column="3" Text="&#xE70D;" FontFamily="{StaticResource IconFont}" FontSize="{StaticResource FsCaption}"
                                                        Foreground="{StaticResource Text2}" VerticalAlignment="Center" Margin="2,0,4,0"/>
                                         </Grid>
@@ -841,6 +892,11 @@
                                                     FontSize="{StaticResource FsSmall}"
                                                     ToolTip="{l:T 'Текст предмета в буфер: вставить в PoB (Create custom) или в чат'}"/>
                                         </Grid>
+                                        <!-- against the character: the character's item in this place, drawn the same way -->
+                                        <StackPanel Visibility="{Binding HasMineCard, Converter={StaticResource Vis}}" Margin="0,12,0,0">
+                                            <TextBlock Text="{l:T 'У ТЕБЯ'}" Style="{StaticResource Caption}" Margin="0,0,0,6"/>
+                                            <ContentControl Content="{Binding Mine}" ContentTemplate="{StaticResource MineCard}"/>
+                                        </StackPanel>
                                         <!-- a timeless jewel: what it does around its socket, on Vilsol's calculator -->
                                         <Button Style="{StaticResource GhostButton}" Content="{l:T 'Что даёт в этом сокете ↗'}" Command="{Binding TimelessCommand}"
                                                 Margin="0,6,0,0" ToolTip="{Binding TimelessTip}" FontSize="{StaticResource FsSmall}"
@@ -874,6 +930,17 @@
                             <Button Style="{StaticResource GhostButton}" Content="{Binding ExpandAllText}" Command="{Binding ExpandAllCommand}" HorizontalAlignment="Right"
                                     Padding="10,4" FontSize="{StaticResource FsCaption}" Background="Transparent" Visibility="{Binding HasGear, Converter={StaticResource Vis}}"/>
                         </Grid>
+                        <!-- the stage's gear as it is, or against the synced character: what each item would add, what to take first -->
+                        <Border Background="{StaticResource Surface}" CornerRadius="{StaticResource RadiusM}" Padding="2" Margin="0,0,0,8"
+                                Visibility="{Binding CanGearVsCharacter, Converter={StaticResource Vis}}">
+                            <UniformGrid Rows="1">
+                                <RadioButton Style="{StaticResource Segment}" GroupName="gearmode" Content="{l:T 'Шмот этапа'}" IsChecked="{Binding GearAsStage}"/>
+                                <RadioButton Style="{StaticResource Segment}" GroupName="gearmode" Content="{l:T 'Мой перс против этапа'}" IsChecked="{Binding GearVsCharacter}"
+                                             ToolTip="{l:T 'Path of Building ставит твой шмот (из синхронизации персонажа) в этот этап, потом по одной вещи этапа вместо твоей: сколько каждая даст и что взять первым. Дерево, камни и конфиг — этапа; кластеры и шмот гварда не сравниваются.'}"/>
+                            </UniformGrid>
+                        </Border>
+                        <TextBlock Text="{Binding GearGapSummary}" FontSize="{StaticResource FsSmall}" Foreground="{StaticResource Text}" FontWeight="SemiBold"
+                                   TextWrapping="Wrap" Margin="2,0,0,8" Visibility="{Binding HasGearGapSummary, Converter={StaticResource Vis}}"/>
                         <!-- no set named for this stage: a quiet note, not a boxed warning -->
                         <Grid Margin="0,0,0,8" Visibility="{Binding HasGearNote, Converter={StaticResource Vis}}">
                             <Grid.ColumnDefinitions>

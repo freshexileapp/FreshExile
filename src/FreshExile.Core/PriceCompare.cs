@@ -133,6 +133,10 @@ public static partial class PriceCompare
             case "pseudo.pseudo_total_chaos_resistance": return their.TotalChaosResistance;
             case "pseudo.pseudo_total_life": return their.TotalLife;
             case "pseudo.pseudo_total_mana": return their.TotalMana;
+            case "pseudo.pseudo_map_more_currency_drops": return their.MapMoreCurrency;
+            case "pseudo.pseudo_map_more_map_drops": return their.MapMoreMaps;
+            case "pseudo.pseudo_map_more_scarab_drops": return their.MapMoreScarabs;
+            case "pseudo.pseudo_map_more_card_drops": return their.MapMoreCards;
         }
         if (stats.TryGetValue(f.StatId, out var exact)) return exact;
         // a crafted or fractured line of ours is the same stat as a plain explicit one of theirs, and back

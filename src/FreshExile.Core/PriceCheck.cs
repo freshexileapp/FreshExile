@@ -172,6 +172,16 @@ public sealed partial class PriceCheck
             MapProp(PriceFilterKind.MapQuantity, item.MapQuantity, Loc.T("Количество предметов"));
             MapProp(PriceFilterKind.MapRarity, item.MapRarity, Loc.T("Редкость предметов"));
             MapProp(PriceFilterKind.MapPackSize, item.MapPackSize, Loc.T("Размер групп монстров"));
+            // "More Currency: +111%": the trade has no map filter for these, only pseudo stats
+            void MapMore(int? v, string label, string id)
+            {
+                if (v is not int x || x <= 0) return;
+                Add(new PriceFilter { Label = $"{label}: +{x}%", StatId = id, IsPseudo = true, Value = x, DefaultMin = Min(x), Enabled = rareish });
+            }
+            MapMore(item.MapMoreCurrency, "More Currency", "pseudo.pseudo_map_more_currency_drops");
+            MapMore(item.MapMoreMaps, "More Maps", "pseudo.pseudo_map_more_map_drops");
+            MapMore(item.MapMoreScarabs, "More Scarabs", "pseudo.pseudo_map_more_scarab_drops");
+            MapMore(item.MapMoreCards, "More Divination Cards", "pseudo.pseudo_map_more_card_drops");
         }
 
         var mods = item.Mods.Where(m => m.Kind != ModKind.Enchant || !unique).ToList();

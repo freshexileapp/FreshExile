@@ -132,6 +132,34 @@ public sealed class ListingVm(TradeListing l, double? divineChaos, PriceCheck? c
     static readonly Brush Same = Frozen(0xB5, 0xA6, 0x8C);
     static Brush Frozen(byte r, byte g, byte b) { var x = new SolidColorBrush(Color.FromRgb(r, g, b)); x.Freeze(); return x; }
 
+    /// <summary>The offer's item JSON to put into the build; null for what PoB cannot wear (stacks).</summary>
+    public string? SwapJson => l.Stackable ? null : l.ItemJson;
+
+    bool _gainPending;
+    /// <summary>PoB is still counting this offer: the line says so.</summary>
+    public bool GainPending
+    {
+        get => _gainPending;
+        set { if (Set(ref _gainPending, value)) { Raise(nameof(GainText)); Raise(nameof(HasGainLine)); } }
+    }
+
+    SwapGain? _gain;
+    /// <summary>The offer in the loaded build, in place of what it would replace (PoB's numbers).</summary>
+    public SwapGain? Gain
+    {
+        get => _gain;
+        set { if (Set(ref _gain, value)) { Raise(nameof(GainText)); Raise(nameof(HasGainLine)); Raise(nameof(GainBrush)); Raise(nameof(GainTip)); } }
+    }
+    public bool HasGainLine => _gainPending || _gain != null;
+    public string GainText => _gain is { } g ? Loc.T($"в билде: {PobSwap.Label(g)}") : _gainPending ? Loc.T("в билде: считаю…") : "";
+    public Brush GainBrush => GainBrushOf(_gain);
+    public string? GainTip => _gain is { } g
+        ? Loc.T($"Path of Building: билд с этим предметом вместо «{PobSwap.SlotName(g.Slot)}» — на столько меняются DPS и EHP (эффективное здоровье)")
+        : null;
+
+    /// <summary>Green when the build gains, red when it loses, plain when it changes nothing worth saying.</summary>
+    public static Brush GainBrushOf(SwapGain? g) => g == null || g.IsNoise ? Same : g.Dps + g.Ehp >= 0 ? Ahead : Behind;
+
     /// <summary>The site's message to the seller: an "in person" offer has one, an instant buyout is bought on the site.</summary>
     public string? Whisper => l.Whisper;
     public bool CanWhisper => l.Whisper != null;
@@ -378,6 +406,51 @@ public sealed class PriceCheckViewModel : Observable
         TimelessCommand = new RelayCommand(() => { if (_timeless != null) Open(_timeless.Url()); });
         PoedbCommand = new RelayCommand(() => Open($"https://poedb.tw/us/{Uri.EscapeDataString(WikiName.Replace(' ', '_').Replace("'", ""))}"));
         ApplyFold();
+    }
+
+    /// <summary>
+    /// PoB's answer for items put into the loaded build ("T:" copied text, "J:" trade JSON), set by the owner when a
+    /// build and Path of Building are there; null otherwise (no "в билде" line then).
+    /// </summary>
+    public Func<IReadOnlyList<string>, Task<PobSwap?>>? InBuild { get; init; }
+
+    /// <summary>The copied text of our item, put into the build beside the offers.</summary>
+    public string? OwnText { get; init; }
+
+    bool _ownAsked;
+    SwapGain? _ownGain;
+    /// <summary>Our own item in the build: "в билде: DPS +3% · EHP −1% (вместо кольца 2)".</summary>
+    public SwapGain? OwnGain
+    {
+        get => _ownGain;
+        private set { if (Set(ref _ownGain, value)) { Raise(nameof(OwnGainText)); Raise(nameof(HasOwnGain)); Raise(nameof(OwnGainBrush)); } }
+    }
+    public bool HasOwnGain => _ownGain != null;
+    public string OwnGainText => _ownGain is { } g ? Loc.T($"В билде: {PobSwap.Label(g)} (вместо: {PobSwap.SlotName(g.Slot)})") : "";
+    public Brush OwnGainBrush => ListingVm.GainBrushOf(_ownGain);
+
+    /// <summary>The new rows (and our own item, the first time) put into the build; each row gets its line when PoB answers.</summary>
+    async Task EvaluateInBuildAsync(IReadOnlyList<ListingVm> rows)
+    {
+        if (InBuild == null || !PobSwap.Fits(Item)) return;
+        var asked = rows.Where(r => r.SwapJson != null).ToList();
+        var own = !_ownAsked && OwnText != null;
+        _ownAsked = true;
+        if (asked.Count == 0 && !own) return;
+        foreach (var r in asked) r.GainPending = true;
+        var items = asked.Select(r => "J:" + r.SwapJson).ToList();
+        if (own) items.Insert(0, "T:" + OwnText);
+        PobSwap? answer = null;
+        try { answer = await InBuild(items); }
+        catch (Exception ex) { Log.Write("pob: swap failed: " + ex.Message); }
+        var gains = answer?.Items ?? [];
+        var at = 0;
+        if (own) OwnGain = gains.ElementAtOrDefault(at++);
+        foreach (var r in asked)
+        {
+            r.GainPending = false;
+            r.Gain = gains.ElementAtOrDefault(at++);
+        }
     }
 
     /// <summary>A unique or a gem by its own name, anything else by its base.</summary>
@@ -888,6 +961,7 @@ public sealed class PriceCheckViewModel : Observable
         var listings = await _api.FetchAsync(_result.Id, ids);
         _fetched += ids.Count;
         var collapse = _collapse();
+        var added = new List<ListingVm>();
         foreach (var l in listings)
         {
             // one seller, one line: the rest of their stash would push other offers out
@@ -900,6 +974,7 @@ public sealed class PriceCheckViewModel : Observable
             };
             row.PropertyChanged += OnRowChanged;
             Listings.Add(row);
+            added.Add(row);
             if (_art != null && l.Icon is { } url) _ = LoadArtAsync(row, url);
             LoadCurrencyArt(row);
         }
@@ -908,6 +983,7 @@ public sealed class PriceCheckViewModel : Observable
         var at = PriceCheck.AnswerIndex(sorted.Select(r => (r.UnitChaos, r.Indexed)).ToList(), 0, DateTime.UtcNow);
         if (at >= 0) { var low = sorted[at]; LowestText = Loc.T($"от {low.Price} {low.Currency}"); }
         if (_result.Total > 0) Status = Loc.T($"Найдено: {_result.Total}") + (_widened != null ? Loc.T(" (с мгновенным выкупом — 0, показаны «лично»)") : "") + HintNote;
+        _ = EvaluateInBuildAsync(added);
     }
 
     ListingVm? _compared;

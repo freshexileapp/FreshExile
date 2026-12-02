@@ -31,6 +31,9 @@
                                Visibility="{Binding HasBaseLine, Converter={StaticResource Vis}}"/>
                     <TextBlock Text="{Binding AffixLine}" Foreground="{StaticResource Text3}" FontSize="{StaticResource FsSmall}" Margin="0,1,0,0"
                                ToolTip="{Binding AffixTip}" Visibility="{Binding HasAffixLine, Converter={StaticResource Vis}}"/>
+                    <TextBlock Text="{Binding OwnGainText}" Foreground="{Binding OwnGainBrush}" FontSize="{StaticResource FsSmall}" Margin="0,1,0,0"
+                               TextTrimming="CharacterEllipsis" ToolTip="{l:T 'Path of Building: загруженный билд с этим предметом вместо того, что сейчас в слоте'}"
+                               Visibility="{Binding HasOwnGain, Converter={StaticResource Vis}}"/>
                 </StackPanel>
                 <StackPanel Grid.Column="1" VerticalAlignment="Top">
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
@@ -508,6 +511,9 @@
                                         <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,8,0">
                                             <TextBlock Text="{Binding Account}" FontSize="{StaticResource FsSmall}" Foreground="{StaticResource Text2}" TextTrimming="CharacterEllipsis"/>
                                             <TextBlock Text="{Binding Extra}" FontSize="{StaticResource FsCaption}" Foreground="{StaticResource Text3}" TextTrimming="CharacterEllipsis"/>
+                                            <!-- the offer in the loaded build, by Path of Building -->
+                                            <TextBlock Text="{Binding GainText}" FontSize="{StaticResource FsCaption}" Foreground="{Binding GainBrush}" TextTrimming="CharacterEllipsis"
+                                                       ToolTip="{Binding GainTip}" Visibility="{Binding HasGainLine, Converter={StaticResource Vis}}"/>
                                         </StackPanel>
                                         <TextBlock Grid.Column="3" Text="{Binding Age}" FontSize="{StaticResource FsCaption}" Foreground="{StaticResource Text3}" VerticalAlignment="Center"/>
                                         <!-- ours vs this offer: opens the comparison window beside this one -->

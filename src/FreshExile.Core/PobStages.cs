@@ -12,7 +12,8 @@ public static class PobStages
 {
     const string Mark = "levelingStages";
 
-    public enum Outcome { Started, Appended, Unchanged }
+    /// <summary><see cref="Guardian"/>: no new stage, only the Animate Guardian's gear changed.</summary>
+    public enum Outcome { Started, Appended, Unchanged, Guardian }
 
     /// <summary>A guide made of snapshots (the next one is appended to it rather than starting anew).</summary>
     public static bool IsChain(string? xml)
@@ -59,7 +60,11 @@ public static class PobStages
         var last = r.Element("Tree")?.Elements("Spec").LastOrDefault();
         var lastSkills = r.Element("Skills")?.Elements("SkillSet").LastOrDefault();
         if (last != null && Same(last, piece.Spec) && SameSkills(lastSkills, piece.Skills))
-            return (chainXml!, Outcome.Unchanged, (string?)last.Attribute("title") ?? "");
+        {
+            var lastTitle = (string?)last.Attribute("title") ?? "";
+            if (!SetGuardian(r, piece)) return (chainXml!, Outcome.Unchanged, lastTitle);
+            return (chain.ToString(SaveOptions.DisableFormatting), Outcome.Guardian, lastTitle);
+        }
 
         var titles = r.Element("Tree")?.Elements("Spec").Select(s => (string?)s.Attribute("title") ?? "").ToHashSet() ?? [];
         var newTitle = Title(piece.Level, titles);
@@ -68,12 +73,21 @@ public static class PobStages
         r.Element("Build")?.SetAttributeValue("level", piece.Level);
         var n = r.Element("Tree")!.Elements("Spec").Count();
         r.Element("Tree")!.SetAttributeValue("activeSpec", n);
-        r.Element("Skills")!.SetAttributeValue("activeSkillSet", r.Element("Skills")!.Elements("SkillSet").Count());
-        r.Element("Items")!.SetAttributeValue("activeItemSet", r.Element("Items")!.Elements("ItemSet").Count());
+        r.Element("Skills")!.SetAttributeValue("activeSkillSet", r.Element("Skills")!.Elements("SkillSet").Last().Attribute("id")!.Value);
         return (chain.ToString(SaveOptions.DisableFormatting), Outcome.Appended, newTitle);
     }
 
-    sealed record Piece(int Level, XElement Spec, List<XElement> Skills, XElement? ItemSet, List<XElement> Items);
+    /// <summary>A snapshot's open state; <see cref="Guardian"/> is the item set its Animate Guardian wears, with its items.</summary>
+    sealed record Piece(int Level, XElement Spec, List<XElement> Skills, XElement? ItemSet, List<XElement> Items)
+    {
+        public (XElement Set, List<XElement> Items)? Guardian { get; init; }
+    }
+
+    /// <summary>The title PoB's import gives the set the Animate Guardian is dressed from; the chain keeps one such set.</summary>
+    public const string GuardianTitle = "Animate Guardian";
+
+    static bool IsGuardianGem(XElement gem) =>
+        ((string?)gem.Attribute("nameSpec"))?.StartsWith("Animate Guardian", StringComparison.Ordinal) == true;
 
     static XDocument Load(string xml)
     {
@@ -122,7 +136,22 @@ public static class PobStages
                 .Where(x => !string.IsNullOrEmpty(x) && x != "0").ToHashSet();
             items = itemsEl.Elements("Item").Where(i => used.Contains((string?)i.Attribute("id"))).Select(i => new XElement(i)).ToList();
         }
-        return new Piece(level, spec, skills, itemSet, items);
+
+        // the Animate Guardian's gear is a set of its own, named on the gem (else by the title PoB's import gives it)
+        (XElement, List<XElement>)? guardian = null;
+        var gem = skills.SelectMany(x => x.Elements("Gem")).FirstOrDefault(IsGuardianGem);
+        if (gem != null && itemSets.Count > 0)
+        {
+            var wanted = (string?)gem.Attribute("skillMinionItemSet");
+            var g = itemSets.FirstOrDefault(s => wanted != null && (string?)s.Attribute("id") == wanted && (string?)s.Attribute("id") != (string?)itemSet?.Attribute("id"))
+                    ?? itemSets.FirstOrDefault(s => (string?)s.Attribute("title") == GuardianTitle);
+            if (g != null)
+            {
+                var ids = g.Elements("Slot").Select(s => (string?)s.Attribute("itemId")).Where(x => !string.IsNullOrEmpty(x) && x != "0").ToHashSet();
+                guardian = (new XElement(g), itemsEl!.Elements("Item").Where(i => ids.Contains((string?)i.Attribute("id"))).Select(i => new XElement(i)).ToList());
+            }
+        }
+        return new Piece(level, spec, skills, itemSet, items) { Guardian = guardian };
     }
 
     /// <summary>Appends one stage: its tree, its gem set and its item set, all under one title, item ids moved past the existing ones.</summary>
@@ -140,7 +169,7 @@ public static class PobStages
         foreach (var s in spec.Descendants("Socket")) s.SetAttributeValue("itemId", Move((string?)s.Attribute("itemId")));
         tree.Add(spec);
 
-        var n = skills.Elements("SkillSet").Count() + 1;
+        var n = NextId(skills.Elements("SkillSet"));
         skills.Add(new XElement("SkillSet", new XAttribute("id", n), new XAttribute("title", title), p.Skills.Select(s => new XElement(s))));
 
         foreach (var i in p.Items)
@@ -152,10 +181,124 @@ public static class PobStages
             if (firstSet != null) firstSet.AddBeforeSelf(e); else items.Add(e);
         }
         var set = p.ItemSet != null ? new XElement(p.ItemSet) : new XElement("ItemSet");
-        set.SetAttributeValue("id", items.Elements("ItemSet").Count() + 1);
+        var setId = NextId(items.Elements("ItemSet"));
+        set.SetAttributeValue("id", setId);
         set.SetAttributeValue("title", title);
         foreach (var s in set.Elements("Slot")) s.SetAttributeValue("itemId", Move((string?)s.Attribute("itemId")));
         items.Add(set);
+        // the open sets follow the newest stage
+        items.SetAttributeValue("activeItemSet", setId);
+        SetGuardian(root, p);
+    }
+
+    /// <summary>
+    /// The guide made of snapshots without its stage <paramref name="index"/>: its tree, gem set and item set, and the items
+    /// no other stage wears. Null when it is not such a guide, or the stage is its only one.
+    /// </summary>
+    public static string? Remove(string chainXml, int index)
+    {
+        if (!IsChain(chainXml)) return null;
+        var r = Load(chainXml).Root!;
+        var tree = r.Element("Tree");
+        var specs = tree?.Elements("Spec").ToList() ?? [];
+        if (specs.Count < 2 || index < 0 || index >= specs.Count) return null;
+        var title = (string?)specs[index].Attribute("title");
+        specs[index].Remove();
+        tree!.SetAttributeValue("activeSpec", specs.Count - 1);
+
+        if (r.Element("Skills") is { } skills)
+        {
+            skills.Elements("SkillSet").ElementAtOrDefault(index)?.Remove();
+            if (skills.Elements("SkillSet").LastOrDefault()?.Attribute("id")?.Value is { } last) skills.SetAttributeValue("activeSkillSet", last);
+        }
+
+        if (r.Element("Items") is { } items)
+        {
+            // a stage's item set carries its title (the guardian's set is no stage's)
+            var stageSets = items.Elements("ItemSet").Where(s => (string?)s.Attribute("title") != GuardianTitle).ToList();
+            var gone = stageSets.FirstOrDefault(s => (string?)s.Attribute("title") == title) ?? stageSets.ElementAtOrDefault(index);
+            gone?.Remove();
+            var used = items.Elements("ItemSet").SelectMany(s => s.Elements("Slot")).Select(s => (string?)s.Attribute("itemId"))
+                .Concat(tree.Descendants("Socket").Select(s => (string?)s.Attribute("itemId")))
+                .Where(x => !string.IsNullOrEmpty(x) && x != "0").ToHashSet();
+            foreach (var i in items.Elements("Item").Where(i => !used.Contains((string?)i.Attribute("id"))).ToList()) i.Remove();
+            if (items.Elements("ItemSet").LastOrDefault(s => (string?)s.Attribute("title") != GuardianTitle)?.Attribute("id")?.Value is { } lastSet)
+                items.SetAttributeValue("activeItemSet", lastSet);
+        }
+
+        // the build's own level follows the newest stage, as on append
+        if (int.TryParse(((string?)tree.Elements("Spec").Last().Attribute("title"))?.Split(' ', '(').Skip(1).FirstOrDefault()?.Trim(),
+                NumberStyles.Integer, CultureInfo.InvariantCulture, out var level))
+            r.Element("Build")?.SetAttributeValue("level", level);
+        return r.Document!.ToString(SaveOptions.DisableFormatting);
+    }
+
+    static int NextId(IEnumerable<XElement> elements) =>
+        elements.Select(e => int.TryParse((string?)e.Attribute("id"), out var v) ? v : 0).DefaultIfEmpty(0).Max() + 1;
+
+    /// <summary>
+    /// The chain's Animate Guardian set made the snapshot's (its items copied in under new ids), and every Animate
+    /// Guardian gem of every stage dressed from it. False when the snapshot has no such set or it is the same already.
+    /// </summary>
+    static bool SetGuardian(XElement root, Piece p)
+    {
+        if (p.Guardian is not { } guardian) return false;
+        var (set, guardianItems) = guardian;
+        var items = root.Element("Items")!;
+        var old = items.Elements("ItemSet").FirstOrDefault(s => (string?)s.Attribute("title") == GuardianTitle);
+        if (old != null && SameGear(old, items.Elements("Item"), set, guardianItems)) return false;
+
+        string? id = null;
+        if (old != null)
+        {
+            id = (string?)old.Attribute("id");
+            // its items are its own: no stage wears them
+            var oldIds = old.Elements("Slot").Select(s => (string?)s.Attribute("itemId")).ToHashSet();
+            foreach (var i in items.Elements("Item").Where(i => oldIds.Contains((string?)i.Attribute("id"))).ToList()) i.Remove();
+            old.Remove();
+        }
+        id ??= NextId(items.Elements("ItemSet")).ToString(CultureInfo.InvariantCulture);
+
+        var next = NextId(items.Elements("Item"));
+        var moved = new Dictionary<string, string>();
+        foreach (var i in guardianItems)
+        {
+            var e = new XElement(i);
+            var newId = (next++).ToString(CultureInfo.InvariantCulture);
+            moved[(string?)i.Attribute("id") ?? ""] = newId;
+            e.SetAttributeValue("id", newId);
+            var firstSet = items.Elements("ItemSet").FirstOrDefault();
+            if (firstSet != null) firstSet.AddBeforeSelf(e); else items.Add(e);
+        }
+        var copy = new XElement(set);
+        copy.SetAttributeValue("id", id);
+        copy.SetAttributeValue("title", GuardianTitle);
+        foreach (var s in copy.Elements("Slot"))
+            s.SetAttributeValue("itemId", moved.GetValueOrDefault((string?)s.Attribute("itemId") ?? "", "0"));
+        items.Add(copy);
+
+        foreach (var gem in root.Element("Skills")!.Descendants("Gem").Where(IsGuardianGem))
+        {
+            gem.SetAttributeValue("skillMinionItemSet", id);
+            gem.SetAttributeValue("skillMinionItemSetCalcs", id);
+        }
+        return true;
+    }
+
+    /// <summary>The same items in the same slots: the items' own texts compared, ids aside.</summary>
+    static bool SameGear(XElement a, IEnumerable<XElement> aItems, XElement b, IEnumerable<XElement> bItems)
+    {
+        static Dictionary<string, string> Worn(XElement set, IEnumerable<XElement> items)
+        {
+            var byId = items.GroupBy(i => (string?)i.Attribute("id") ?? "")
+                .ToDictionary(g => g.Key, g => string.Concat(g.First().Nodes().OfType<XText>().Select(t => t.Value)).Replace("\r", "").Trim());
+            return set.Elements("Slot").Where(s => (string?)s.Attribute("itemId") is { } x && x != "0")
+                .GroupBy(s => (string?)s.Attribute("name") ?? "")
+                .ToDictionary(g => g.Key, g => byId.GetValueOrDefault((string?)g.First().Attribute("itemId") ?? "", ""));
+        }
+        var x = Worn(a, aItems);
+        var y = Worn(b, bItems);
+        return x.Count == y.Count && x.All(kv => y.TryGetValue(kv.Key, out var v) && v == kv.Value);
     }
 
     static string Title(int level, ISet<string> taken)
